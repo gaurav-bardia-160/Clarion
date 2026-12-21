@@ -1,0 +1,95 @@
+Zoom overflow overview 4 []
+Zoom overflow assistant 4 []
+Zoom overflow intake 4 []
+Zoom overflow desk 4 []
+Zoom overflow commitments 4 []
+Zoom overflow planning 4 [
+  [ 'TD', '', 1741 ],
+  [ 'SPAN', 'badge amber', 1507 ],
+  [ 'SMALL', '', 1719 ],
+  [ 'TR', '', 1741 ],
+  [ 'TD', '', 1361 ],
+  [ 'TD', '', 1741 ],
+  [ 'SPAN', 'badge green', 1567 ],
+  [ 'SMALL', '', 1719 ]
+]
+Zoom overflow orders 4 []
+Zoom overflow invoice 4 []
+Zoom overflow suppliers 4 []
+Zoom overflow quotes 4 []
+Zoom overflow compatibility 4 []
+Zoom overflow listing 4 []
+Zoom overflow packaging 4 []
+Zoom overflow verification 4 []
+Zoom overflow impact 4 [
+  [ 'INPUT', '', 1308 ],
+  [ 'BUTTON', 'button button-dark button-small', 1371 ],
+  [ 'LABEL', '', 1308 ],
+  [ 'INPUT', '', 1308 ],
+  [ 'BUTTON', 'button button-dark button-small', 1371 ],
+  [ 'LABEL', '', 1308 ],
+  [ 'INPUT', '', 1308 ],
+  [ 'BUTTON', 'button button-dark button-small', 1371 ]
+]
+Zoom overflow duplicate 4 []
+Zoom overflow records 4 [
+  [ 'TR', '', 1345 ],
+  [ 'TD', '', 1345 ],
+  [ 'TR', '', 1345 ],
+  [ 'TD', '', 1345 ],
+  [ 'TR', '', 1345 ],
+  [ 'TD', '', 1345 ],
+  [ 'TR', '', 1345 ],
+  [ 'TD', '', 1345 ]
+]
+Zoom overflow documents 4 []
+Zoom overflow transactions 4 []
+Zoom overflow my-work 4 []
+Zoom overflow actions 4 []
+Zoom overflow handover 4 []
+Zoom overflow guides 4 []
+Zoom overflow automation 4 []
+Zoom overflow case 4 []
+Zoom overflow privacy 4 []
+Routes 26 forms 128 unnamed 0 []
+AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
++ actual - expected
+
++ [
++   'Zoom overflow on overview',
++   'Zoom overflow on assistant',
++   'Zoom overflow on intake',
++   'Zoom overflow on desk',
++   'Zoom overflow on commitments',
++   'Zoom overflow on planning',
++   'Zoom overflow on orders',
++   'Zoom overflow on invoice',
++   'Zoom overflow on suppliers',
++   'Zoom overflow on quotes',
++   'Zoom overflow on compatibility',
++   'Zoom overflow on listing',
++   'Zoom overflow on packaging',
++   'Zoom overflow on verification',
++   'Zoom overflow on impact',
++   'Zoom overflow on duplicate',
++   'Zoom overflow on records',
++   'Zoom overflow on documents',
++   'Zoom overflow on transactions',
++   'Zoom overflow on my-work',
++   'Zoom overflow on actions',
++   'Zoom overflow on handover',
++   'Zoom overflow on guides',
++   'Zoom overflow on automation',
++   'Zoom overflow on case',
++   'Zoom overflow on privacy'
++ ]
+- []
+
+    at run (<local-workspace>\work\phase6\tests\accessibility.cjs:52:9) {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: [Array],
+  expected: [],
+  operator: 'deepStrictEqual',
+  diff: 'simple'
+}

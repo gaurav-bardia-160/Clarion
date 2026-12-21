@@ -1,0 +1,55 @@
+locator.click: Timeout 9000ms exceeded.
+Call log:
+  - waiting for getByText('Device and company setup', { exact: true })
+    - locator resolved to <summary>Device and company setup</summary>
+  - attempting click action
+    2 × waiting for element to be visible, enabled and stable
+      - element is not visible
+    - retrying click action
+    - waiting 20ms
+    2 × waiting for element to be visible, enabled and stable
+      - element is not visible
+    - retrying click action
+      - waiting 100ms
+    17 × waiting for element to be visible, enabled and stable
+       - element is not visible
+     - retrying click action
+       - waiting 500ms
+
+    at main (<local-workspace>\work\phase6\tests\master-ui.cjs:22:64) {
+  log: [
+    "  - waiting for getByText('Device and company setup', { exact: true })",
+    '    - locator resolved to <summary>Device and company setup</summary>',
+    '  - attempting click action',
+    '    2 × waiting for element to be visible, enabled and stable',
+    '      - element is not visible',
+    '    - retrying click action',
+    '    - waiting 20ms',
+    '    2 × waiting for element to be visible, enabled and stable',
+    '      - element is not visible',
+    '    - retrying click action',
+    '      - waiting 100ms',
+    '    17 × waiting for element to be visible, enabled and stable',
+    '       - element is not visible',
+    '     - retrying click action',
+    '       - waiting 500ms'
+  ],
+  name: 'TimeoutError'
+} []
+Skip to content
+Universal import
+Universal import
+
+Add business records from PDFs, images, spreadsheets, or pasted text.
+
+Try a linked example
+Start with one record
+Import and setup guide
+Import files or text
+Drop or choose files
+PDF, PNG, JPG, WebP, XLSX, CSV, TSV, or TXT
+Paste text
+Analyse text
+WhatsApp Business selection · Not saved
+Import selected messages
+Review a voice note

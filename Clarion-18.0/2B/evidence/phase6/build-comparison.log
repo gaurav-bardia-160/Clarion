@@ -1,0 +1,24 @@
+Clareon-Hybrid 17.0.0.0 / 273 embedded files matched / 1506 method bodies
+Clareon-Hybrid 17.0.0.0 / 273 embedded files matched / 1506 method bodies
+Same method manifest A671C40F6EAE87FE2F6C78C48044CF003DCE48EE132F3F8AA4D840B9DDC2B1FF. Only dist/surface.css changed.
+
+InputObject
+-----------                                                                                                             
+ .topbar-actions .find-trigger{min-width:0}
+
+/* Size the toolbar against the space left after zoom and the navigation rail. */
+.topbar{container:toolbar / inline-size}
+@container toolbar (max-width:650px){
+ .topbar .find-trigger kbd,.topbar .find-trigger>span:nth-child(2),.topbar .crumb-root,.topbar
+.crumb-divider{display:none}
+ .topbar .find-trigger{width:32px;padding:0;justify-content:center}
+ .topbar-actions{gap:5px}
+ .topbar-actions .button[data-team]{padding-inline:6px}
+}
+@container toolbar (max-width:435px){
+ .topbar-actions .ai-short{display:none}
+ .topbar-actions{gap:2px}
+}
+ .topbar-actions .find-trigger{min-width:205px}
+
+

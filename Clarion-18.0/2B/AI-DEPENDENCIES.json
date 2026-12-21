@@ -1,0 +1,32 @@
+{
+  "edition": "Clarion Hybrid 18.0 — 2B Edition",
+  "model": {
+    "name": "Qwen3.5-2B",
+    "quantization": "Q4_K_M",
+    "repository": "bartowski/Qwen_Qwen3.5-2B-GGUF",
+    "revision": "7d26695454df6de5fbcce2e58681e62dae06ce43",
+    "path": "models/Qwen_Qwen3.5-2B-Q4_K_M.gguf",
+    "bytes": 1396198496,
+    "sha256": "57a1085840f497d764a7fc5d346922dbde961efb54cc792ea81d694fd846a1d8",
+    "license": "Apache-2.0",
+    "licenseURL": "https://huggingface.co/Qwen/Qwen3.5-2B/resolve/main/LICENSE"
+  },
+  "runtime": {
+    "release": "b13171",
+    "commit": "88405c1af",
+    "archive": "llama-b13171-bin-win-cpu-x64.zip",
+    "archiveBytes": 25741203,
+    "archiveSHA256": "5d91f747a77f5418ba825ec7f6b7a51c31fdbada720a51ad6ba3c3982525fbef",
+    "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13171/llama-b13171-bin-win-cpu-x64.zip",
+    "path": "runtime/llama-server.exe",
+    "license": "MIT",
+    "licenseURL": "https://raw.githubusercontent.com/ggml-org/llama.cpp/88405c1af/LICENSE"
+  },
+  "configuration": {
+    "contextTokens": 4096,
+    "maxGenerationTokens": 320,
+    "gpuLayers": 0,
+    "auth": "Loopback worker with ephemeral key",
+    "cloudInference": false
+  }
+}

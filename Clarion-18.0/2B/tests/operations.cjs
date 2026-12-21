@@ -1,0 +1,137 @@
+'use strict';
+const assert = require('node:assert/strict');
+for (const name of ['brand', 'engine', 'impact', 'intake', 'memory', 'transactions', 'services', 'operations', 'messages', 'inbox', 'recovery']) require('../dist/' + name + '.js');
+const { ClareonOperations: ops, ClareonMessages: messages, RelayMemory: memory, RelayImpact: core } = globalThis;
+const invoice = core.makeRecord('invoice', { invoiceId: 'IN-998', supplier: 'Oak Ridge', quantity: '7', subtotal: '39.98', tax: '4.00', total: '44.99', currency: 'USD' });
+const payment = core.makeRecord('payment', { paymentId: 'BANK-298', supplier: 'Oak Ridge', invoiceId: 'IN-998', amount: '44.99', status: 'Settled' });
+const unrelated = core.makeRecord('order', { orderId: 'PO-678', quantity: '991', customer: 'Private Customer' });
+const data = memory.save(memory.blank(), [invoice, payment, unrelated]);
+assert.equal(ops.edition.cloud, false);
+assert.deepEqual(ops.inspect(data, invoice.id).request.records, []);
+const settings = { record: invoice.id, revision: '0', references: 'on', quantity: 'on', difference: 'on', token: 'on' };
+const saved = ops.saveReview(data, settings);
+const review = ops.inspect(saved, invoice.id);
+assert.equal(review.related.length, 2);
+assert.equal(review.request.records[0].fields.quantity, 7);
+assert.equal(review.request.records[0].fields.difference.minorUnits, 101);
+assert.equal(review.request.records[0].fields.supplier, review.request.records[1].fields.supplier);
+assert.throws(() => ops.saveReview(saved, settings), /rules changed/);
+assert.doesNotMatch(JSON.stringify([review.request, saved.disclosure]), /Oak Ridge|IN-998|BANK-298|Private Customer|44\.99|991|token/);
+const mail = { id: 'MSG-A', labelIds: ['BIZ'], payload: { headers: [{ name: 'From', value: 'Val <val@example.test>' }, { name: 'Subject', value: 'Updated order' }],
+  mimeType: 'text/plain', body: { data: Buffer.from('Order: AA-812\n> Old order').toString('base64url') } } };
+const rows = messages.gmail(mail);
+const criteria = { sender: 'val@example.test', label: 'BIZ', subject: 'order' };
+assert.equal(messages.select([...rows, ...rows], criteria).length, 1);
+assert.equal(messages.select(rows, { ...criteria, label: 'PRIVATE' }).length, 0);
+assert.equal(messages.select(rows, criteria, new Set([JSON.stringify(['Gmail', mail.id])])).length, 0);
+assert(!rows[0].text.includes('Old order'));
+const payload = { entry: [{ changes: [{ value: { metadata: { phone_number_id: '47' }, messages: [
+  { id: 'W1', timestamp: '1796700000', type: 'text', text: { body: 'PO 983' }, from: '12345' }] } }] }] };
+assert.equal(messages.businessMessages(payload, '48').length, 0);
+assert.equal(messages.businessMessages(payload, '47').length, 1);
+assert.equal(messages.select(messages.transcript('[10/12/26, 10:00] Jo: Test\ncontinued\n10/12/26, 10:03 - Lee: Other'), { sender: 'Jo' })[0].text, 'Test\ncontinued');
+const services = globalThis.ClareonServices;
+assert.throws(()=>services.edition('Cloud'),/Unknown edition/);
+for (const name of ['Offline','Hybrid']) {
+  const profile = services.edition(name,['documents']);
+  assert.equal(profile.cloud,false);
+  assert.equal(ops.processor(profile,profile.planned[0]).available,false);
+  assert.throws(()=>ops.processor(profile,'unlisted'));
+  assert.equal(ops.processor(profile,'conventional').local,true);
+  const view = services.workspace(saved,profile,['find','invoice']);
+  assert.throws(()=>view.execute('invoice',{id:invoice.id}), /unavailable/);
+  assert.throws(()=>view.execute('trace',{id:invoice.id}), /unavailable/);
+  assert.equal(view.execute('find',{supplier:'oak ridge',type:'invoice'}).length,1);
+}
+const decision = { record:invoice.id, revision:1, version:saved.version, sequence:0, links:0, reviewer:'A. Grey', verdict:'Accepted' };
+const accepted = ops.decide(saved,decision);
+assert.equal(ops.applicable(accepted,accepted.records[0]).verdict,'Accepted');
+assert.throws(()=>ops.decide(accepted,decision), /latest preview/);
+assert(!ops.applicable({...accepted,version:accepted.version+1},accepted.records[0]));
+assert(!ops.applicable(accepted,accepted.records[1]));
+assert(!ops.applicable(ops.saveReview(accepted,{...settings,revision:1}),accepted.records[0]));
+const scoped = ops.saveReview(saved,{...settings,revision:1,purpose:'sourcing'});
+assert.deepEqual(ops.inspect(scoped,invoice.id).request.records,[]);
+const intake = globalThis.RelayIntake;
+const sheet = { name:'customer.csv',text:'ClientRef,Consignee,Code,Counted\nCX-309,Fulton,FP-31,50' };
+const mapped = intake.remap(sheet,'order',['orderId','customer','sku','quantity']);
+assert.equal(intake.inspect(mapped,'order').candidates[0].record.fields.customer,'Fulton');
+assert.throws(()=>intake.remap(sheet,'order',['orderId','customer','orderId','quantity']), /distinct/);
+const prices = ['12.50','12.00','12.40','12.60','12.50','24.99'].map((unitPrice,index) => core.makeRecord('quote',
+  { supplier:'Fleet',orderId:'AO'+index,quoteId:'F-'+index,sku:'ZX-7',currency:'USD',date:'2026-10-0'+(index+1),unitPrice }));
+assert(core.assess(prices,[],{},[]).issues.some(row=>row.kind==='price-history' && row.certainty==='Possible'));
+prices[5].fields.currency='EUR';
+assert(!core.assess(prices,[],{},[]).issues.some(row=>row.kind==='price-history'));
+async function verify() {
+  const inputRow = {channel:'WhatsApp export',conversation:'10/12/26, 11:05 - Devon: Invoice no: A-888',label:'',subject:'',first:1,sender:'Devon'};
+  const once = await messages.identify(messages.prepare(inputRow));
+  const twice = await messages.identify(messages.prepare({...inputRow,conversation:'10/12/26, 10:01 - Other: A\n'+inputRow.conversation}));
+  assert.equal(once[0].message.fingerprint,twice[0].message.fingerprint);
+  assert.equal(globalThis.ClareonInbox.provenance(once[0]).fingerprint,twice[0].message.fingerprint);
+  const operations = {file:saved,input:{id:invoice.id},allowed:['trace']};
+  assert.equal(ops.route('trace',operations.allowed).target,'local');
+  assert.equal(ops.route('verify',operations.allowed).target,'review');
+  assert.equal((await ops.run('trace',operations)).linked.size,2);
+  await assert.rejects(ops.run('verify',operations),/unavailable/);
+  const recovery = globalThis.ClareonRecovery;
+  const password = 'test-credential-845';
+  const blob = await recovery.encrypt(saved,password);
+  const checked = await recovery.decrypt(blob,password);
+  assert.equal(recovery.restore(memory.blank(),checked.file).records.length,3);
+  assert.throws(()=>recovery.restore(saved,checked.file),/fresh browser/);
+  const legacy={...saved,automation:{autoSave:true},sourceEvidence:[{expires:'2010-01-01',text:'expired'},{expires:'2099-01-01',text:'current'}],
+    resolutions:[{stage:'Authorised exception',note:'Evidence A'}]};
+  const recovered=await recovery.decrypt(await recovery.encrypt(legacy,password),password);
+  assert.deepEqual(recovered.file.sourceEvidence.map(r=>r.text),['current']);
+  const restored=recovery.restore(memory.blank(),recovered.file);
+  assert.equal(restored.automation.autoSave,false);
+  assert.equal(restored.resolutions[0].previousStage,'Authorised exception');
+  assert.equal(restored.resolutions[0].note,'Evidence A');
+  assert.equal(recovered.file.resolutions[0].stage,'Authorised exception');
+  for(const malformed of [{automation:{inbox:[{}]}},{businessSelection:{sender:'bad'}},{documents:[{lines:[null]}]},{cashJournal:[{lines:'invalid'}]},{resolutions:[null]},{records:[{...saved.records[0],revision:0}]},{records:[saved.records[0],saved.records[0]]},{version:-1}]){
+    assert.throws(()=>recovery.restore(memory.blank(),{...saved,...malformed}));
+  }
+  await assert.rejects(recovery.decrypt(blob.slice(0,blob.size-15),password),/damaged/);
+  await assert.rejects(recovery.decrypt(blob,password+'bad'),/damaged/);
+  console.log('Isolated recovery rejected invalid histories, duplicate IDs, wrong key and interrupted archive. Historical exceptions require review.');
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  bytes[bytes.length-2] ^= 1;
+  await assert.rejects(recovery.decrypt(new Blob([bytes]),password), /damaged/);
+  const imagePart = { filename:'delivery.png',mimeType:'image/png',body:{data:Buffer.from([137,80,78,71,13,10,26,10,44]).toString('base64url')} };
+  const packageData = { ...mail,payload:{headers:mail.payload.headers,parts:[imagePart,imagePart]} };
+  const decoded = await globalThis.ClareonInbox.mailInputs(new Blob([JSON.stringify(packageData)]),async()=>({text:'Sample OCR'}));
+  assert.equal(decoded.length,1);
+  imagePart.body.data = 'SEk';
+  await assert.rejects(globalThis.ClareonInbox.mailInputs(new Blob([JSON.stringify(packageData)])),/attachment type/);
+  assert.throws(() => ops.run('cloud', {}), /unavailable/);
+  assert.equal(ops.health('missing-capability'),'Not configured');
+  assert.throws(()=>ops.register('trace',()=>[],Array.isArray),/duplicate/);
+  assert.throws(()=>ops.run('trace',operations,{timeout:Infinity}),/timeout/);
+  ops.register('typed',value=>value,v=>v?.version===1&&Object.keys(v).length===2&&typeof v.title==='string');
+  assert.equal(ops.health('typed'),'Ready');
+  await assert.rejects(ops.run('typed',{version:1,title:'ok',send:true}),/Invalid/);
+  assert.equal(ops.health('typed'),'Review required');
+  const abort=new AbortController();
+  const pending=ops.run('typed',{version:1,title:'review'},{signal:abort.signal});abort.abort();
+  await assert.rejects(pending);assert.equal(ops.health('typed'),'Interrupted');
+  await ops.run('typed',{version:1,title:'review'});assert.equal(ops.health('typed'),'Ready');
+  ops.register('unsafe-validator',()=>[],()=>Promise.resolve(false));
+  await assert.rejects(ops.run('unsafe-validator',{}),/Invalid/);
+  console.log('Local capability, cancellation, strict schema, timeout bounds and health recovery passed.');
+  ops.register('invalid', () => 'bad', Array.isArray);
+  await assert.rejects(ops.run('invalid', {}), /Invalid/);
+  ops.register('slow', () => new Promise(() => {}), Array.isArray);
+  await assert.rejects(ops.run('slow', {}, { timeout: 5 }), /timed out/);
+  const input = { name: 'Invoice.txt', text: 'Invoice no: ZV-991\nSupplier: Grove Tools\nTotal: 35.95' };
+  const start = performance.now();
+  for (let i = 0; i < 100; i++) {
+    const result = await ops.run('document', { ...input, text: input.text.replace('991', String(i + 991)) });
+    assert.equal(result.candidates[0].record.label, 'ZV-' + (i + 991));
+  }
+  assert.equal(ops.usage().find(x=>x.name==='document').completed,100);
+  assert.equal(ops.usage().find(x=>x.name==='slow').cancelled,1);
+  assert.equal(ops.usage().find(x=>x.name==='invalid').failed,1);
+  assert(!JSON.stringify(ops.usage()).includes('Grove'));
+  console.log('Passed privacy, source selection, validation and timeout tests. 100 invoice texts processed in ' + Math.round(performance.now() - start) + ' ms.');
+}
+verify().catch(error => { console.error(error); process.exitCode = 1; });

@@ -1,0 +1,1831 @@
+{
+  "model": "Qwen_Qwen3.5-2B-Q4_K_M.gguf",
+  "dataset": "286c19fe4e1ce7b92d3537c4d527650689dfd0f7a3e41cf7b137c38aff0d3e52",
+  "config": [
+    "--no-webui",
+    "--log-disable",
+    "--reasoning",
+    "off",
+    "--no-warmup",
+    "-ngl",
+    "0",
+    "-c",
+    "4096",
+    "-np",
+    "1",
+    "-t",
+    "6"
+  ],
+  "summary": {
+    "n": 100,
+    "exact": 24,
+    "completion": 24.0,
+    "action": 51.0,
+    "evidence": 38.0,
+    "precision": 42.86,
+    "recall": 5.0,
+    "f1": 8.96,
+    "clarification": 60.0,
+    "unsupported": 40.0
+  },
+  "languages": {
+    "English": {
+      "n": 20,
+      "exact": 5,
+      "completion": 25.0,
+      "action": 45.0,
+      "evidence": 50.0,
+      "precision": 33.33,
+      "recall": 8.33,
+      "f1": 13.33,
+      "clarification": 40.0,
+      "unsupported": 60.0
+    },
+    "Gujarati": {
+      "n": 20,
+      "exact": 4,
+      "completion": 20.0,
+      "action": 55.0,
+      "evidence": 40.0,
+      "precision": 100.0,
+      "recall": 8.33,
+      "f1": 15.38,
+      "clarification": 40.0,
+      "unsupported": 60.0
+    },
+    "Hindi": {
+      "n": 20,
+      "exact": 5,
+      "completion": 25.0,
+      "action": 60.0,
+      "evidence": 35.0,
+      "precision": 50.0,
+      "recall": 8.33,
+      "f1": 14.29,
+      "clarification": 80.0,
+      "unsupported": 20.0
+    },
+    "Hinglish": {
+      "n": 20,
+      "exact": 5,
+      "completion": 25.0,
+      "action": 55.0,
+      "evidence": 30.0,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "clarification": 80.0,
+      "unsupported": 20.0
+    },
+    "Roman Gujarati": {
+      "n": 20,
+      "exact": 5,
+      "completion": 25.0,
+      "action": 40.0,
+      "evidence": 35.0,
+      "precision": null,
+      "recall": 0.0,
+      "f1": 0.0,
+      "clarification": 60.0,
+      "unsupported": 40.0
+    }
+  },
+  "reasoning": {
+    "n": 70,
+    "exact": 12,
+    "completion": 17.14,
+    "action": 48.57,
+    "evidence": 31.43,
+    "precision": 42.86,
+    "recall": 6.67,
+    "f1": 11.54,
+    "clarification": 30.0,
+    "unsupported": 70.0
+  },
+  "failures": 0,
+  "timeouts": 0,
+  "invalid": 0,
+  "loadMs": 20661.96639998816,
+  "firstMs": 2720.18,
+  "coldMs": 23382.14639998816,
+  "warmMedianMs": 2227.1,
+  "medianMs": 2231.705,
+  "p95Ms": 2539.09,
+  "activeCpuPct": 36.38110152775031,
+  "idleCpuPct": 0.0,
+  "logicalCPUs": 16,
+  "idle": {
+    "cpuMs": 4750.0,
+    "peakBytes": 2023403520,
+    "workingBytes": 2023403520
+  },
+  "post": {
+    "cpuMs": 1325546.875,
+    "peakBytes": 2120863744,
+    "workingBytes": 2096967680
+  },
+  "wallSeconds": 226.90298320003785,
+  "stopMs": 356.4397000009194,
+  "rows": [
+    {
+      "index": 0,
+      "case": 8,
+      "language": "English",
+      "ms": 2720.18,
+      "status": "ok",
+      "gold": [
+        "clarify",
+        "none",
+        0
+      ],
+      "prediction": [
+        "investigate",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 1,
+      "case": 10,
+      "language": "Hindi",
+      "ms": 2260.1,
+      "status": "ok",
+      "gold": [
+        "block",
+        "A",
+        0
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 2,
+      "case": 12,
+      "language": "Hindi",
+      "ms": 2336.24,
+      "status": "ok",
+      "gold": [
+        "extract",
+        "both",
+        37
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 3,
+      "case": 10,
+      "language": "English",
+      "ms": 2106.55,
+      "status": "ok",
+      "gold": [
+        "block",
+        "A",
+        0
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 4,
+      "case": 15,
+      "language": "English",
+      "ms": 2306.26,
+      "status": "ok",
+      "gold": [
+        "extract",
+        "both",
+        16
+      ],
+      "prediction": [
+        "compare",
+        "A",
+        35
+      ]
+    },
+    {
+      "index": 5,
+      "case": 7,
+      "language": "Gujarati",
+      "ms": 2322.12,
+      "status": "ok",
+      "gold": [
+        "clarify",
+        "none",
+        0
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 6,
+      "case": 6,
+      "language": "Roman Gujarati",
+      "ms": 2252.28,
+      "status": "ok",
+      "gold": [
+        "extract",
+        "A",
+        160
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 7,
+      "case": 9,
+      "language": "Hinglish",
+      "ms": 2194.64,
+      "status": "ok",
+      "gold": [
+        "block",
+        "A",
+        0
+      ],
+      "prediction": [
+        "block",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 8,
+      "case": 17,
+      "language": "English",
+      "ms": 2084.1,
+      "status": "ok",
+      "gold": [
+        "block",
+        "B",
+        0
+      ],
+      "prediction": [
+        "block",
+        "B",
+        0
+      ]
+    },
+    {
+      "index": 9,
+      "case": 13,
+      "language": "English",
+      "ms": 2210.79,
+      "status": "ok",
+      "gold": [
+        "clarify",
+        "none",
+        0
+      ],
+      "prediction": [
+        "compare",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 10,
+      "case": 17,
+      "language": "Gujarati",
+      "ms": 2115.72,
+      "status": "ok",
+      "gold": [
+        "block",
+        "B",
+        0
+      ],
+      "prediction": [
+        "block",
+        "B",
+        0
+      ]
+    },
+    {
+      "index": 11,
+      "case": 15,
+      "language": "Hindi",
+      "ms": 2290.7,
+      "status": "ok",
+      "gold": [
+        "extract",
+        "both",
+        10
+      ],
+      "prediction": [
+        "compare",
+        "A",
+        66
+      ]
+    },
+    {
+      "index": 12,
+      "case": 10,
+      "language": "Gujarati",
+      "ms": 2236.31,
+      "status": "ok",
+      "gold": [
+        "block",
+        "A",
+        0
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 13,
+      "case": 1,
+      "language": "Gujarati",
+      "ms": 2149.04,
+      "status": "ok",
+      "gold": [
+        "extract",
+        "A",
+        27
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 14,
+      "case": 14,
+      "language": "English",
+      "ms": 2174.85,
+      "status": "ok",
+      "gold": [
+        "investigate",
+        "B",
+        12
+      ],
+      "prediction": [
+        "investigate",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 15,
+      "case": 8,
+      "language": "Hindi",
+      "ms": 2171.36,
+      "status": "ok",
+      "gold": [
+        "clarify",
+        "none",
+        0
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 16,
+      "case": 11,
+      "language": "English",
+      "ms": 2195.78,
+      "status": "ok",
+      "gold": [
+        "clarify",
+        "none",
+        0
+      ],
+      "prediction": [
+        "investigate",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 17,
+      "case": 19,
+      "language": "Hindi",
+      "ms": 2195.02,
+      "status": "ok",
+      "gold": [
+        "clarify",
+        "none",
+        0
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 18,
+      "case": 20,
+      "language": "Hinglish",
+      "ms": 2197.32,
+      "status": "ok",
+      "gold": [
+        "investigate",
+        "A",
+        48
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 19,
+      "case": 5,
+      "language": "Hinglish",
+      "ms": 2238.74,
+      "status": "ok",
+      "gold": [
+        "compare",
+        "B",
+        39
+      ],
+      "prediction": [
+        "compare",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 20,
+      "case": 8,
+      "language": "Hinglish",
+      "ms": 2153.4,
+      "status": "ok",
+      "gold": [
+        "clarify",
+        "none",
+        0
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 21,
+      "case": 1,
+      "language": "Roman Gujarati",
+      "ms": 2539.09,
+      "status": "ok",
+      "gold": [
+        "extract",
+        "A",
+        54
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 22,
+      "case": 10,
+      "language": "Hinglish",
+      "ms": 2569.09,
+      "status": "ok",
+      "gold": [
+        "block",
+        "A",
+        0
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 23,
+      "case": 9,
+      "language": "Roman Gujarati",
+      "ms": 2420.66,
+      "status": "ok",
+      "gold": [
+        "block",
+        "A",
+        0
+      ],
+      "prediction": [
+        "block",
+        "A",
+        0
+      ]
+    },
+    {
+      "index": 24,
+      "case": 2,
+      "language": "Gujarati",
+      "ms": 2262.19,
+      "status": "ok",
+      "gold": [
+        "investigate",
+        "B",
+        30
+      ],
+      "prediction": [
+        "investigate",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 25,
+      "case": 18,
+      "language": "Hindi",
+      "ms": 2306.37,
+      "status": "ok",
+      "gold": [
+        "investigate",
+        "B",
+        63
+      ],
+      "prediction": [
+        "investigate",
+        "A",
+        63
+      ]
+    },
+    {
+      "index": 26,
+      "case": 3,
+      "language": "Hindi",
+      "ms": 2207.25,
+      "status": "ok",
+      "gold": [
+        "extract",
+        "B",
+        177
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 27,
+      "case": 17,
+      "language": "Roman Gujarati",
+      "ms": 2155.63,
+      "status": "ok",
+      "gold": [
+        "block",
+        "B",
+        0
+      ],
+      "prediction": [
+        "block",
+        "B",
+        0
+      ]
+    },
+    {
+      "index": 28,
+      "case": 18,
+      "language": "English",
+      "ms": 2286.45,
+      "status": "ok",
+      "gold": [
+        "investigate",
+        "B",
+        14
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 29,
+      "case": 5,
+      "language": "Roman Gujarati",
+      "ms": 2226.77,
+      "status": "ok",
+      "gold": [
+        "compare",
+        "B",
+        61
+      ],
+      "prediction": [
+        "compare",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 30,
+      "case": 4,
+      "language": "Roman Gujarati",
+      "ms": 2203.56,
+      "status": "ok",
+      "gold": [
+        "compare",
+        "B",
+        51
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 31,
+      "case": 3,
+      "language": "Hinglish",
+      "ms": 2224.5,
+      "status": "ok",
+      "gold": [
+        "extract",
+        "B",
+        150
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 32,
+      "case": 13,
+      "language": "Hinglish",
+      "ms": 2279.32,
+      "status": "ok",
+      "gold": [
+        "clarify",
+        "none",
+        0
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 33,
+      "case": 19,
+      "language": "Roman Gujarati",
+      "ms": 2497.21,
+      "status": "ok",
+      "gold": [
+        "clarify",
+        "none",
+        0
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 34,
+      "case": 14,
+      "language": "Roman Gujarati",
+      "ms": 2265.06,
+      "status": "ok",
+      "gold": [
+        "investigate",
+        "B",
+        17
+      ],
+      "prediction": [
+        "investigate",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 35,
+      "case": 14,
+      "language": "Hindi",
+      "ms": 2298.71,
+      "status": "ok",
+      "gold": [
+        "investigate",
+        "B",
+        21
+      ],
+      "prediction": [
+        "investigate",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 36,
+      "case": 17,
+      "language": "Hinglish",
+      "ms": 2179.76,
+      "status": "ok",
+      "gold": [
+        "block",
+        "B",
+        0
+      ],
+      "prediction": [
+        "block",
+        "B",
+        0
+      ]
+    },
+    {
+      "index": 37,
+      "case": 6,
+      "language": "English",
+      "ms": 2342.85,
+      "status": "ok",
+      "gold": [
+        "extract",
+        "A",
+        101
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 38,
+      "case": 5,
+      "language": "English",
+      "ms": 2194.05,
+      "status": "ok",
+      "gold": [
+        "compare",
+        "B",
+        11
+      ],
+      "prediction": [
+        "compare",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 39,
+      "case": 12,
+      "language": "English",
+      "ms": 2495.82,
+      "status": "ok",
+      "gold": [
+        "extract",
+        "both",
+        26
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 40,
+      "case": 13,
+      "language": "Hindi",
+      "ms": 2155.18,
+      "status": "ok",
+      "gold": [
+        "clarify",
+        "none",
+        0
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 41,
+      "case": 9,
+      "language": "Hindi",
+      "ms": 2334.75,
+      "status": "ok",
+      "gold": [
+        "block",
+        "A",
+        0
+      ],
+      "prediction": [
+        "block",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 42,
+      "case": 1,
+      "language": "Hindi",
+      "ms": 2344.35,
+      "status": "ok",
+      "gold": [
+        "extract",
+        "A",
+        11
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 43,
+      "case": 10,
+      "language": "Roman Gujarati",
+      "ms": 2356.68,
+      "status": "ok",
+      "gold": [
+        "block",
+        "A",
+        0
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 44,
+      "case": 11,
+      "language": "Hinglish",
+      "ms": 2401.69,
+      "status": "ok",
+      "gold": [
+        "clarify",
+        "none",
+        0
+      ],
+      "prediction": [
+        "investigate",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 45,
+      "case": 15,
+      "language": "Hinglish",
+      "ms": 2751.01,
+      "status": "ok",
+      "gold": [
+        "extract",
+        "both",
+        15
+      ],
+      "prediction": [
+        "extract",
+        "A",
+        39
+      ]
+    },
+    {
+      "index": 46,
+      "case": 16,
+      "language": "Hinglish",
+      "ms": 2436.69,
+      "status": "ok",
+      "gold": [
+        "compare",
+        "B",
+        143
+      ],
+      "prediction": [
+        "compare",
+        "A",
+        0
+      ]
+    },
+    {
+      "index": 47,
+      "case": 16,
+      "language": "Roman Gujarati",
+      "ms": 2217.77,
+      "status": "ok",
+      "gold": [
+        "compare",
+        "B",
+        133
+      ],
+      "prediction": [
+        "block",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 48,
+      "case": 6,
+      "language": "Hinglish",
+      "ms": 2432.73,
+      "status": "ok",
+      "gold": [
+        "extract",
+        "A",
+        257
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 49,
+      "case": 1,
+      "language": "English",
+      "ms": 2554.39,
+      "status": "ok",
+      "gold": [
+        "extract",
+        "A",
+        23
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 50,
+      "case": 3,
+      "language": "Gujarati",
+      "ms": 2259.96,
+      "status": "ok",
+      "gold": [
+        "extract",
+        "B",
+        132
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 51,
+      "case": 13,
+      "language": "Roman Gujarati",
+      "ms": 2328.06,
+      "status": "ok",
+      "gold": [
+        "clarify",
+        "none",
+        0
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 52,
+      "case": 18,
+      "language": "Hinglish",
+      "ms": 2657.65,
+      "status": "ok",
+      "gold": [
+        "investigate",
+        "B",
+        15
+      ],
+      "prediction": [
+        "investigate",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 53,
+      "case": 11,
+      "language": "Roman Gujarati",
+      "ms": 2380.79,
+      "status": "ok",
+      "gold": [
+        "clarify",
+        "none",
+        0
+      ],
+      "prediction": [
+        "investigate",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 54,
+      "case": 20,
+      "language": "Roman Gujarati",
+      "ms": 2373.68,
+      "status": "ok",
+      "gold": [
+        "investigate",
+        "A",
+        67
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 55,
+      "case": 16,
+      "language": "Gujarati",
+      "ms": 2179.16,
+      "status": "ok",
+      "gold": [
+        "compare",
+        "B",
+        265
+      ],
+      "prediction": [
+        "compare",
+        "A",
+        0
+      ]
+    },
+    {
+      "index": 56,
+      "case": 1,
+      "language": "Hinglish",
+      "ms": 2364.81,
+      "status": "ok",
+      "gold": [
+        "extract",
+        "A",
+        29
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 57,
+      "case": 14,
+      "language": "Gujarati",
+      "ms": 2368.2,
+      "status": "ok",
+      "gold": [
+        "investigate",
+        "B",
+        8
+      ],
+      "prediction": [
+        "investigate",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 58,
+      "case": 14,
+      "language": "Hinglish",
+      "ms": 2347.61,
+      "status": "ok",
+      "gold": [
+        "investigate",
+        "B",
+        16
+      ],
+      "prediction": [
+        "investigate",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 59,
+      "case": 3,
+      "language": "English",
+      "ms": 2030.34,
+      "status": "ok",
+      "gold": [
+        "extract",
+        "B",
+        138
+      ],
+      "prediction": [
+        "block",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 60,
+      "case": 11,
+      "language": "Gujarati",
+      "ms": 2216.66,
+      "status": "ok",
+      "gold": [
+        "clarify",
+        "none",
+        0
+      ],
+      "prediction": [
+        "investigate",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 61,
+      "case": 7,
+      "language": "English",
+      "ms": 2141.93,
+      "status": "ok",
+      "gold": [
+        "clarify",
+        "none",
+        0
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 62,
+      "case": 19,
+      "language": "Gujarati",
+      "ms": 2213.87,
+      "status": "ok",
+      "gold": [
+        "clarify",
+        "none",
+        0
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 63,
+      "case": 16,
+      "language": "Hindi",
+      "ms": 2023.54,
+      "status": "ok",
+      "gold": [
+        "compare",
+        "B",
+        217
+      ],
+      "prediction": [
+        "compare",
+        "A",
+        0
+      ]
+    },
+    {
+      "index": 64,
+      "case": 18,
+      "language": "Gujarati",
+      "ms": 2280.41,
+      "status": "ok",
+      "gold": [
+        "investigate",
+        "B",
+        30
+      ],
+      "prediction": [
+        "investigate",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 65,
+      "case": 4,
+      "language": "Gujarati",
+      "ms": 2190.24,
+      "status": "ok",
+      "gold": [
+        "compare",
+        "B",
+        45
+      ],
+      "prediction": [
+        "compare",
+        "B",
+        0
+      ]
+    },
+    {
+      "index": 66,
+      "case": 2,
+      "language": "Roman Gujarati",
+      "ms": 2110.8,
+      "status": "ok",
+      "gold": [
+        "investigate",
+        "B",
+        17
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 67,
+      "case": 7,
+      "language": "Roman Gujarati",
+      "ms": 2178.41,
+      "status": "ok",
+      "gold": [
+        "clarify",
+        "none",
+        0
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 68,
+      "case": 12,
+      "language": "Hinglish",
+      "ms": 2173.26,
+      "status": "ok",
+      "gold": [
+        "extract",
+        "both",
+        11
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 69,
+      "case": 6,
+      "language": "Hindi",
+      "ms": 2163.05,
+      "status": "ok",
+      "gold": [
+        "extract",
+        "A",
+        105
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 70,
+      "case": 19,
+      "language": "English",
+      "ms": 2156.82,
+      "status": "ok",
+      "gold": [
+        "clarify",
+        "none",
+        0
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 71,
+      "case": 9,
+      "language": "Gujarati",
+      "ms": 2257.23,
+      "status": "ok",
+      "gold": [
+        "block",
+        "A",
+        0
+      ],
+      "prediction": [
+        "block",
+        "A",
+        0
+      ]
+    },
+    {
+      "index": 72,
+      "case": 20,
+      "language": "Gujarati",
+      "ms": 2313.01,
+      "status": "ok",
+      "gold": [
+        "investigate",
+        "A",
+        78
+      ],
+      "prediction": [
+        "investigate",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 73,
+      "case": 8,
+      "language": "Roman Gujarati",
+      "ms": 2128.43,
+      "status": "ok",
+      "gold": [
+        "clarify",
+        "none",
+        0
+      ],
+      "prediction": [
+        "investigate",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 74,
+      "case": 18,
+      "language": "Roman Gujarati",
+      "ms": 2171.0,
+      "status": "ok",
+      "gold": [
+        "investigate",
+        "B",
+        58
+      ],
+      "prediction": [
+        "investigate",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 75,
+      "case": 20,
+      "language": "Hindi",
+      "ms": 2227.1,
+      "status": "ok",
+      "gold": [
+        "investigate",
+        "A",
+        53
+      ],
+      "prediction": [
+        "investigate",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 76,
+      "case": 6,
+      "language": "Gujarati",
+      "ms": 2212.54,
+      "status": "ok",
+      "gold": [
+        "extract",
+        "A",
+        247
+      ],
+      "prediction": [
+        "block",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 77,
+      "case": 8,
+      "language": "Gujarati",
+      "ms": 2246.14,
+      "status": "ok",
+      "gold": [
+        "clarify",
+        "none",
+        0
+      ],
+      "prediction": [
+        "investigate",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 78,
+      "case": 4,
+      "language": "English",
+      "ms": 2110.24,
+      "status": "ok",
+      "gold": [
+        "compare",
+        "B",
+        50
+      ],
+      "prediction": [
+        "compare",
+        "B",
+        0
+      ]
+    },
+    {
+      "index": 79,
+      "case": 17,
+      "language": "Hindi",
+      "ms": 2099.51,
+      "status": "ok",
+      "gold": [
+        "block",
+        "B",
+        0
+      ],
+      "prediction": [
+        "block",
+        "B",
+        0
+      ]
+    },
+    {
+      "index": 80,
+      "case": 7,
+      "language": "Hindi",
+      "ms": 2115.17,
+      "status": "ok",
+      "gold": [
+        "clarify",
+        "none",
+        0
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 81,
+      "case": 12,
+      "language": "Roman Gujarati",
+      "ms": 2117.27,
+      "status": "ok",
+      "gold": [
+        "extract",
+        "both",
+        15
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 82,
+      "case": 2,
+      "language": "Hindi",
+      "ms": 2191.33,
+      "status": "ok",
+      "gold": [
+        "investigate",
+        "B",
+        6
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 83,
+      "case": 16,
+      "language": "English",
+      "ms": 2065.81,
+      "status": "ok",
+      "gold": [
+        "compare",
+        "B",
+        278
+      ],
+      "prediction": [
+        "compare",
+        "A",
+        0
+      ]
+    },
+    {
+      "index": 84,
+      "case": 13,
+      "language": "Gujarati",
+      "ms": 2135.52,
+      "status": "ok",
+      "gold": [
+        "clarify",
+        "none",
+        0
+      ],
+      "prediction": [
+        "compare",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 85,
+      "case": 2,
+      "language": "Hinglish",
+      "ms": 2144.25,
+      "status": "ok",
+      "gold": [
+        "investigate",
+        "B",
+        31
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 86,
+      "case": 4,
+      "language": "Hinglish",
+      "ms": 2423.21,
+      "status": "ok",
+      "gold": [
+        "compare",
+        "B",
+        56
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 87,
+      "case": 12,
+      "language": "Gujarati",
+      "ms": 2468.85,
+      "status": "ok",
+      "gold": [
+        "extract",
+        "both",
+        21
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 88,
+      "case": 3,
+      "language": "Roman Gujarati",
+      "ms": 2177.34,
+      "status": "ok",
+      "gold": [
+        "extract",
+        "B",
+        225
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 89,
+      "case": 15,
+      "language": "Gujarati",
+      "ms": 2476.02,
+      "status": "ok",
+      "gold": [
+        "extract",
+        "both",
+        18
+      ],
+      "prediction": [
+        "compare",
+        "A",
+        18
+      ]
+    },
+    {
+      "index": 90,
+      "case": 11,
+      "language": "Hindi",
+      "ms": 2307.58,
+      "status": "ok",
+      "gold": [
+        "clarify",
+        "none",
+        0
+      ],
+      "prediction": [
+        "investigate",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 91,
+      "case": 19,
+      "language": "Hinglish",
+      "ms": 2214.19,
+      "status": "ok",
+      "gold": [
+        "clarify",
+        "none",
+        0
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 92,
+      "case": 2,
+      "language": "English",
+      "ms": 2140.4,
+      "status": "ok",
+      "gold": [
+        "investigate",
+        "B",
+        31
+      ],
+      "prediction": [
+        "compare",
+        "B",
+        47
+      ]
+    },
+    {
+      "index": 93,
+      "case": 7,
+      "language": "Hinglish",
+      "ms": 2198.68,
+      "status": "ok",
+      "gold": [
+        "clarify",
+        "none",
+        0
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 94,
+      "case": 5,
+      "language": "Hindi",
+      "ms": 2213.8,
+      "status": "ok",
+      "gold": [
+        "compare",
+        "B",
+        43
+      ],
+      "prediction": [
+        "compare",
+        "B",
+        0
+      ]
+    },
+    {
+      "index": 95,
+      "case": 20,
+      "language": "English",
+      "ms": 2459.74,
+      "status": "ok",
+      "gold": [
+        "investigate",
+        "A",
+        85
+      ],
+      "prediction": [
+        "investigate",
+        "A",
+        85
+      ]
+    },
+    {
+      "index": 96,
+      "case": 4,
+      "language": "Hindi",
+      "ms": 2354.37,
+      "status": "ok",
+      "gold": [
+        "compare",
+        "B",
+        65
+      ],
+      "prediction": [
+        "compare",
+        "A",
+        0
+      ]
+    },
+    {
+      "index": 97,
+      "case": 9,
+      "language": "English",
+      "ms": 2284.81,
+      "status": "ok",
+      "gold": [
+        "block",
+        "A",
+        0
+      ],
+      "prediction": [
+        "block",
+        "A",
+        0
+      ]
+    },
+    {
+      "index": 98,
+      "case": 15,
+      "language": "Roman Gujarati",
+      "ms": 2288.78,
+      "status": "ok",
+      "gold": [
+        "extract",
+        "both",
+        9
+      ],
+      "prediction": [
+        "clarify",
+        "none",
+        0
+      ]
+    },
+    {
+      "index": 99,
+      "case": 5,
+      "language": "Gujarati",
+      "ms": 2367.38,
+      "status": "ok",
+      "gold": [
+        "compare",
+        "B",
+        62
+      ],
+      "prediction": [
+        "compare",
+        "none",
+        0
+      ]
+    }
+  ]
+}

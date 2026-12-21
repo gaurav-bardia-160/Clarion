@@ -1,0 +1,11 @@
+# Offline audit checkpoints
+
+The protected owner's **Export audit commitment** action downloads a small JSON file. It contains a vault pseudonym, revisions, attempt count and hashes of current activity and audit state. It contains no case text, credentials or private key. Protect the file as business metadata. It is a point-in-time comparison, so legitimate retention, deletions and later activity change it.
+
+The optional separate AuditWitness.exe utility is intended for an independent auditor in their own protected Windows profile. Its source is AuditWitness.cs. To build from the extracted source use the installed Framework compiler with /out:build\AuditWitness.exe AuditWitness.cs after creating build. The test command uses an ephemeral key. No signing key or trusted checkpoint is distributed.
+
+1. Compare the downloaded file's SHA-256 with the displayed commitment through an independently trusted channel. Keep the expected company pseudonym. On the auditor's computer run `.\AuditWitness.exe init .\export.json` once from a private evidence directory. This creates a non-exportable Windows signing key and a public-key file. Independently retain the company, key pin, initial count and head.
+2. Inspect each proposed checkpoint and verify continuity before accepting it. Run `.\AuditWitness.exe sign .\export.json PIN COUNT HEAD` with the prior independently retained values. The first count is 0 and head is start. Keep each new output separately from both the application and the receipt file. Never replace the reference pin or head from an unverified copy.
+3. To verify, use the public file, receipts, latest export and independently held pin, count and head with `.\AuditWitness.exe verify .\export.json PIN COUNT HEAD`. Compare company identity as well. A missing key, wrong pin, earlier count, changed commitment or unverifiable chain must be investigated.
+
+The synthetic test signs two commitments and rejects truncation, modification, reordering and incorrect key, company or head. This release has no independent custodian. A signer can sign a stale export if they fail to check it. Unsigned intervals, whole-device rollback and compromised custodians remain risks. H40 therefore remains open.

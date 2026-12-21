@@ -1,0 +1,9 @@
+Passed exact-cent calculations, human approval gates, propagation and ambiguous classification.
+Passed unseen XLSX and text import, payment reconciliation, human review, CSV export and persistence after restart.
+Passed draft preservation during import, changed-record impact, and two-way connection to the invoice tool.
+WhatsApp retention defaults to off, saves authorised text only by request, and survives restart.
+Passed Clarion branding, sender isolation and local privacy policy persistence.
+Passed transaction tracing, customer invoice review, PDF rendering, CSV and correction draft.
+Passed queued chat, payment reminder, directory, selected message auto-save and company policy holds.
+Passed encrypted backup, empty-profile recovery and document history.
+Passed offline record search, priorities, receipt correction, cross-tab draft protection, import differences, OCR, persistence, and mobile viewport.

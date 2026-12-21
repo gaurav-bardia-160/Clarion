@@ -1,0 +1,17 @@
+const assert=require('node:assert/strict');
+require('../dist/document-view.js');
+const taxReview=globalThis.ClareonTaxReview;
+assert.equal(taxReview({}),'');
+assert.equal(taxReview({sellerTax:'27aafci7403k1zf'}),'');
+const draft=Object.freeze({sellerTax:'27AAFCI7403K1Z0',buyerTax:'<img src=x>'});
+const warning=taxReview(draft);
+assert.match(warning,/Seller GSTIN checksum/);
+assert.match(warning,/Buyer GSTIN has/);
+assert.ok(!warning.includes('<img'));
+console.log('Tax review passed');
+require('../dist/directory.js');
+const supplier={type:'Supplier',gstin:'27AAFCI7403K1ZF'};
+assert.equal(ClareonDirectory.reviewTax(supplier,supplier),'');
+assert.match(ClareonDirectory.reviewTax(supplier,{gstin:'Different'}),/legal entity/);
+assert.match(ClareonDirectory.reviewTax({type:'Customer',gstin:'INVALID'}),/Buyer GSTIN/);
+console.log('Directory review passed');
