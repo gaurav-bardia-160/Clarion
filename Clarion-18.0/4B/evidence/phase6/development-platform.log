@@ -1,0 +1,60 @@
+Passed exact-cent calculations, human approval gates, propagation and ambiguous classification.
+Passed unseen XLSX and text import, payment reconciliation, human review, CSV export and persistence after restart.
+Passed draft preservation during import, changed-record impact, and two-way connection to the invoice tool.
+Universal import
+
+Add business records from PDFs, images, spreadsheets, or pasted text.
+
+Try a linked example
+Import files or text
+Drop or choose files
+PDF, PNG, JPG, WebP, XLSX, CSV, TSV, or TXT
+Paste text
+Analyse text
+WhatsApp Business selection · Not saved
+Import selected messages
+Source
+WhatsApp export
+Gmail JSON
+WhatsApp Business JSON
+Choose a local TXT, ZIP or JSON file
+Conversation or message data
+Exact sender name, number or email
+First message
+Last message (optional)
+Gmail label ID (optional)
+Gmail subject contains (optional)
+Business phone number ID (Business JSON)
+Business account ID (Business JSON)
+Message categories
+Text only
+Documents and images
+Text and media
+WhatsApp attachment folder
+Permitted files
+None
+PDF
+PNG and JPEG
+PDF, PNG and JPEG
+
+Only the selected sender enters review. Message numbers follow the source order. ZIP reads one WhatsApp transcript only. For media, select the matching folder and file types. Only uniquely named files can be linked. Review extracted text before saving. JSON inputs use local API samples.
+
+Review matching messages
+Queue selected messages for review
+Apply automation to selection
+
+With automatic saving enabled, this can save strongly structured new orders and quotations from the selected WhatsApp export. Confirm the sender and range first. Other messages stay in review.
+
+Review a voice note
+Error: ENOENT: no such file or directory, stat '<local-workspace>\work\phase5\build\conversation.zip'
+    at async Object.stat (node:internal/fs/promises:1095:18)
+    at async resolvePathsAndDirectoryForInputFiles (<local-workspace>\Documents\Codex\2026-12-06\a\work\relay-qa\node_modules\playwright-core\lib\coreBundle.js:62746:18)
+    at async convertInputFiles (<local-workspace>\Documents\Codex\2026-12-06\a\work\relay-qa\node_modules\playwright-core\lib\coreBundle.js:62765:42)
+    at async _Frame.setInputFiles (<local-workspace>\Documents\Codex\2026-12-06\a\work\relay-qa\node_modules\playwright-core\lib\coreBundle.js:62611:27)
+    at async _Locator.setInputFiles (<local-workspace>\Documents\Codex\2026-12-06\a\work\relay-qa\node_modules\playwright-core\lib\coreBundle.js:60488:16)
+    at async <local-workspace>\work\phase5\tests\platform.cjs:378:5 {
+  errno: -4058,
+  code: 'ENOENT',
+  syscall: 'stat',
+  path: '<local-workspace>\\work\\phase5\\build\\conversation.zip'
+}

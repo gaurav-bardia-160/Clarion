@@ -1,0 +1,13 @@
+First invoice [ 14, 21 ]
+First invoice through approval ms / clicks / input fills 509 4 4
+Configured compact invoice, footer, PDF stream and CSV number, SKU and total passed.
+Repeat prefill through three field checks (ms) 67
+Repeat partial invoice, 1 click to prefill, populated controls [ 16, 21 ]
+Remaining invoice through approval ms / clicks / input fills 283 4 1
+Passed numbered partial sales, cancellation and linked replacement after restart.
+Passed customer return, note approval and external evidence match.
+Timed demo through privacy preview (ms) 374
+Passed demo restart, working file isolation and reviewed assignment.
+Passed communication centre, directory RFQ, message review and external reference history.
+Passed bank movement approval workflow.
+Passed knowledge submission and approval.

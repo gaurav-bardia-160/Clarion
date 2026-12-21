@@ -1,0 +1,31 @@
+Launcher to ready ms 481
+Expired source removed from managed rollback copy with current evidence and user records intact.
+Native retained source keeps unexpired evidence and drops expired text.
+vault-export ms 1006
+Encrypted and verified in ms 1006
+Launcher to ready ms 416
+Mobile company preview, passphrase clearing and discard passed.
+Missing binary attachment rejected.
+Rejected valid envelope containing mismatched attachment digest
+vault-stage ms 525
+vault-view ms 3
+vault-sign ms 42
+vault-stage ms 569
+vault-view ms 3
+vault-sign ms 30
+Launcher to ready ms 394
+vault-stage ms 593
+vault-view ms 3
+vault-sign ms 38
+vault-stage ms 533
+vault-view ms 2
+vault-sign ms 26
+vault-apply ms 40
+Preview, independent signing and restore ms 603
+vault-history ms 38
+Launcher to ready ms 401
+vault-history ms 60
+Historical amounts visible at 390px without changing live records
+Launcher to ready ms 419
+Operational hold, credential rotation, reauthorisation, stale signatures, independent activation, attachment quarantine and restart report passed.
+PASS entire portable snapshot equals independent decryption across restart. Tamper, truncation, stale sign-off, wrong key, write failure and replay rejected. 27 denials

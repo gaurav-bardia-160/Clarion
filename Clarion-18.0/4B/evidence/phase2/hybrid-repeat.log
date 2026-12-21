@@ -1,0 +1,3 @@
+Native invalid amount, currency, reversal origin, missing invoice and duplicate reference rejected.
+Independent historical cash restore passed with exact snapshot binding.
+Passed 56 expected denials. Protected snapshot, restart, deletion, alias rotation, revision, quote and zero transmission flags passed.

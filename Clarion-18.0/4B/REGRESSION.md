@@ -1,0 +1,9 @@
+# Clarion Hybrid 18.0 — 4B Edition · regression
+
+**42/42 groups passed**, including 39 prior groups and advanced, finance and watch. The additional twelve upstream algorithm checks are shared across editions. [Final status](evidence/status.log) records exit status and elapsed seconds per group. The [offline UI](evidence/offline.log), [layout](evidence/layout.log), [accessibility](evidence/accessibility.log) and [financial surface](evidence/surface.log) cover four widths, 18 layout routes and 27 accessible routes. No independent screen-reader certification.
+
+[Protected migration](evidence/protected-upgrade.log) and [personal migration](evidence/upgrade.log) use the prior 17.0 binary. [Recovery](evidence/vault.log), [signed updates](evidence/updates.log), [authority](evidence/admin.log), [privacy](evidence/boundary.log), [queue](evidence/queue-ai.log), [replay](evidence/scan-replay.log), [local lifecycle](evidence/lifecycle.log) and [demo](evidence/connected-ui.log) were exercised with isolated synthetic data. [Financial parity](evidence/finance.log) and [monitor](evidence/watch.log) are independent of language-model decisions.
+
+The initial 2B vault test hit a launcher startup timeout and passed unchanged in isolation. Two mobile assertions sampled focus before the fragment change. An event trace showed main receiving focus at navigation. The final test waits up to 1.5 seconds for the expected route and focus and retains the assertion. Initial evidence is retained with the 2B version. Synthetic test passwords and temporary process metadata in harnesses are not operational credentials.
+
+Use `node tests/results-180.cjs` and `node tests/ledger-180.cjs` in extracted source to check the captured run. The older acceptance scripts reconstruct earlier stages, including 663 and 671 original rows. Use the 18.0 ledger for current denominators. See [release verification](archive-verification.txt) for independent rebuild and launch evidence.

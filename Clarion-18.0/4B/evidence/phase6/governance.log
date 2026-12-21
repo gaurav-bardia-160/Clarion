@@ -1,0 +1,4 @@
+Rejected same-revision mutation, removal, type substitution and unapproved purchase export.
+Rejected alias conflicts, unsupported fields and malformed or duplicate histories.
+Corrupt/truncated store rejected without overwrite. Conflicting rules, malformed revisions and bundled exception rejected.
+Manager review passed, including role checks, held policy, expiry by logout, replay, exception history and interrupted pre-replace restart.

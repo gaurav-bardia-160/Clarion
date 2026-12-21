@@ -1,0 +1,10 @@
+Protected owner history with durations in milliseconds. No raw question, label, barcode or external request. [
+  [ 'Tool', 'Business rules', 'Completed', 0 ],
+  [ 'OCR', 'Local OCR', 'Completed', 1538 ],
+  [ 'Tool', 'Business rules', 'Completed', 1 ],
+  [ 'OCR', 'Local OCR', 'Completed', 1249 ],
+  [ 'find', 'Business rules', 'Completed', 0 ],
+  [ 'Assistant', 'Business rules', 'Suggested', 4 ],
+  [ 'Assistant', 'Human review', 'Needs review', 55 ],
+  [ 'Assistant', 'Human review', 'Rejected', 1 ]
+]

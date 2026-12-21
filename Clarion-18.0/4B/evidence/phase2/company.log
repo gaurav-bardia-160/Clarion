@@ -1,0 +1,7 @@
+Encrypted company download passed.
+Export checks passed for owner, restricted seat, stale revision, malformed request and audit.
+Daily report, retry, restart and refresh passed
+Priority and independent folder pause persisted across restart and global resume.
+Scoped steps, stale and reassigned denial, blocked work, restart and durable completion passed.
+Previous session changed assignments, removed tasks, restart and role filtering passed.
+Passed seven native roles, encrypted restart, stale writes, revoked sessions, mobile staff view, folder pause, deduplication and cancellation with the browser closed.

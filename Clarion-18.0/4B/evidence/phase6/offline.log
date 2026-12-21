@@ -1,0 +1,5 @@
+Passed desktop layout, keyboard tool finder, blank inputs, working handoff, and review queue.
+Passed saved case and review note persistence across a full Clarion.exe restart.
+Passed the seven-step walkthrough and verified sample isolation from working inputs.
+Passed image OCR, scanned-PDF OCR and CSV export with external network access blocked.
+Passed 320 px layout and drawer focus, Escape, backdrop and navigation.

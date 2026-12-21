@@ -1,0 +1,13 @@
+Ready Qwen3.5-4B-Q4_K_M.gguf 20.67
+1 6831.73 ok
+10 3936.4 ok
+20 4930.19 ok
+30 4614.6 ok
+40 3653.84 ok
+50 4624.08 ok
+60 3741.0 ok
+70 4800.71 ok
+80 3551.09 ok
+90 3926.08 ok
+100 4150.89 ok
+{'n': 100, 'exact': 36, 'completion': 36.0, 'action': 58.0, 'evidence': 40.0, 'precision': 56.76, 'recall': 35.0, 'f1': 43.3, 'clarification': 72.0, 'unsupported': 28.0} 0 4609.145 5192.82

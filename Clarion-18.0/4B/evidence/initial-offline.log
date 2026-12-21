@@ -1,0 +1,16 @@
+Passed desktop layout, keyboard tool finder, blank inputs, working handoff, and review queue.
+AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
++ actual - expected
+
++ 'clarion-case-report.csv'
+- 'clareon-case-report.csv'
+       ^
+
+    at <local-workspace>\work\phase6\tests\offline.cjs:92:12 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: 'clarion-case-report.csv',
+  expected: 'clareon-case-report.csv',
+  operator: 'strictEqual',
+  diff: 'simple'
+}

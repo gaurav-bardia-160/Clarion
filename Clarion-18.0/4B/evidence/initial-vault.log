@@ -1,0 +1,39 @@
+Launcher to ready ms 478
+Expired source removed from managed rollback copy with current evidence and user records intact.
+Native retained source keeps unexpired evidence and drops expired text.
+vault-export ms 971
+Encrypted and verified in ms 972
+Launcher to ready ms 413
+Mobile company preview, passphrase clearing and discard passed.
+Missing binary attachment rejected.
+Rejected valid envelope containing mismatched attachment digest
+vault-stage ms 480
+vault-view ms 4
+vault-sign ms 41
+vault-stage ms 483
+vault-view ms 3
+vault-sign ms 23
+Launcher to ready ms 407
+vault-stage ms 604
+vault-view ms 2
+vault-sign ms 47
+vault-stage ms 495
+vault-view ms 2
+vault-sign ms 25
+vault-apply ms 49
+Preview, independent signing and restore ms 572
+vault-history ms 36
+Launcher to ready ms 398
+vault-history ms 63
+Historical amounts visible at 390px without changing live records
+AssertionError [ERR_ASSERTION]: {"reply":{"error":"Recovery review changed. Refresh the company before requesting approval."},"same":false,"ready":true}
+    at propose (<local-workspace>\work\phase6\tests\vault.cjs:201:194)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async run (<local-workspace>\work\phase6\tests\vault.cjs:213:6) {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: undefined,
+  expected: true,
+  operator: '==',
+  diff: 'simple'
+}

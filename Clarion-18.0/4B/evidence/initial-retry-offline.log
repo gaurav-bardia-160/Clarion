@@ -1,0 +1,16 @@
+Passed desktop layout, keyboard tool finder, blank inputs, working handoff, and review queue.
+Passed saved case and review note persistence across a full Clarion.exe restart.
+Passed the seven-step walkthrough and verified sample isolation from working inputs.
+Passed image OCR, scanned-PDF OCR and CSV export with external network access blocked.
+AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+'' !== 'main'
+
+    at <local-workspace>\work\clarion18\tests\offline.cjs:156:12 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: '',
+  expected: 'main',
+  operator: 'strictEqual',
+  diff: 'simple'
+}
