@@ -12,7 +12,7 @@ if (process.platform !== 'win32') throw new Error('This check runs the built Cla
 
 const port = 47877;
 const busyPort = 47878;
-const executable = resolve(process.argv[2] ?? join(__dirname, '../outputs/Clarion-Automation-Offline.exe'));
+const executable = resolve(process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.exe'));
 const dist = join(__dirname, '../dist');
 
 const start = selected => spawn(executable, ['--no-browser', '--workspace-port', String(selected)], { windowsHide: true, stdio: 'ignore' });

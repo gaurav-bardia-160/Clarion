@@ -95,7 +95,7 @@ Open PowerShell at the repository root on Windows. The build uses the Windows .N
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-The app is saved as `outputs\Clarion-Automation-Offline.exe`, where the tests look for it. Pass `-Destination` to save it elsewhere. The `outputs` folder is not committed.
+The app is saved as `Clarion-Automation-Offline.exe` at the top of the project folder, where the tests look for it. Pass `-Destination` to save it elsewhere. The `.exe` is not committed.
 
 - `Clarion.cs` contains the Windows launcher and local file server.
 - `dist/` contains the browser UI, business rules, import logic, automation, and offline vendor assets with their license notices.

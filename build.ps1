@@ -1,4 +1,4 @@
-param([string] $Destination = (Join-Path $PSScriptRoot 'outputs\Clarion-Automation-Offline.exe'))
+param([string] $Destination = (Join-Path $PSScriptRoot 'Clarion-Automation-Offline.exe'))
 
 $ErrorActionPreference = 'Stop'
 $Destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)

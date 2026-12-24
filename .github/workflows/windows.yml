@@ -35,7 +35,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: Clarion-Automation-Offline
-          path: outputs/Clarion-Automation-Offline.exe
+          path: Clarion-Automation-Offline.exe
           if-no-files-found: error
       - name: Save test screenshots
         if: always()

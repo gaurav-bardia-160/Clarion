@@ -9,7 +9,7 @@ const { chromium } = require('playwright-core');
 
 const port = '47881';
 const url = `http://127.0.0.1:${port}/`;
-const app = process.argv[2] ?? join(__dirname, '../outputs/Clarion-Automation-Offline.exe');
+const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.exe');
 const seller = '27AAFCI7403K1ZF', buyer = '27AAECS4821F1ZH';
 const token = data => { const part = value => Buffer.from(JSON.stringify(value)).toString('base64url'); return `${part({ alg: 'RS256' })}.${part({ data: JSON.stringify(data), iss: 'attacker.example' })}.ZmFrZQ`; };
 const asFile = (name, text) => ({ name, mimeType: 'application/json', buffer: Buffer.from(text) });

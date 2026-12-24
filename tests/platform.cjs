@@ -40,7 +40,7 @@ console.log('Passed exact-cent calculations, human approval gates, propagation a
 
 const port = '47875';
 const url = `http://127.0.0.1:${port}/`;
-const app = process.argv[2] ?? join(__dirname, '../outputs/Clarion-Automation-Offline.exe');
+const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.exe');
 function start() { return spawn(app, ['--no-browser', '--workspace-port', port], { stdio: 'ignore', windowsHide: true }); }
 async function ready(process) {
   for (let attempt = 0; attempt < 35; attempt += 1) {

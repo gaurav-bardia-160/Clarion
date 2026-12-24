@@ -7,7 +7,7 @@ const { chromium } = require('playwright-core');
 
 const port = process.env.RELAY_QA_PORT ?? '47876';
 const url = `http://127.0.0.1:${port}/`;
-const executable = process.argv[2] ?? join(__dirname, '../outputs/Clarion-Automation-Offline.exe');
+const executable = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.exe');
 
 async function waitForApp(process) {
   for (let attempt = 0; attempt < 35; attempt += 1) {
