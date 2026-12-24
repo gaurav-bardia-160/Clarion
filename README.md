@@ -32,7 +32,7 @@ Clarion is an offline Windows workspace for order extraction, supplier quote com
 
 ## Run Clarion
 
-1. Download [Clarion Automation for Windows](outputs/Clarion-Automation-Offline.exe?raw=true) and open the executable. Quit any older Relay or Clarion instance from the Windows tray first.
+1. Get `Clarion-Automation-Offline.exe`. Either [build it from source](#build-from-source), or sign in to GitHub, open a passing run of [Windows build and test](https://github.com/gaurav-bardia-160/Clarion/actions/workflows/windows.yml), and download `Clarion-Automation-Offline` under Artifacts. Unzip the download and open the executable. The app is not code-signed, so Windows may show a SmartScreen warning. Quit any older Relay or Clarion instance from the Windows tray first.
 2. In Chrome, open **Automation** and choose a local intake folder. Clarion checks it about every 30 seconds while the tab is open.
 3. Enable automatic saving if you want Clarion to save clear new routine records. Financial records, specifications, revisions, and uncertain imports stay in review. Proposed supplier plans require sign-off.
 
@@ -92,8 +92,10 @@ Your GSTIN, ledger names and the loaded GSTR-2B stay in this browser's local sto
 Open PowerShell at the repository root on Windows. The build uses the Windows .NET Framework compiler and bundles the application and its vendor assets into one executable.
 
 ```powershell
-.\build.ps1 -Destination "$PWD\build\Clarion-Automation-Offline.exe"
+powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
+
+The app is saved as `outputs\Clarion-Automation-Offline.exe`, where the tests look for it. Pass `-Destination` to save it elsewhere. The `outputs` folder is not committed.
 
 - `Clarion.cs` contains the Windows launcher and local file server.
 - `dist/` contains the browser UI, business rules, import logic, automation, and offline vendor assets with their license notices.
@@ -101,4 +103,4 @@ Open PowerShell at the repository root on Windows. The build uses the Windows .N
 
 ## Test
 
-With Node.js 20 or later, run `npm test` for the local rules and folder scanner checks. To also run the browser regressions on Windows, install the development dependency with `npm ci` and run `npm run test:browser`. The browser suite uses Chrome and checks the included executable. Set `RELAY_CHROME_PATH` if Chrome is installed outside the default location.
+With Node.js 20 or later, run `npm test` for the local rules and folder scanner checks. On Windows, build the app first with `npm run build`. Then run `npm run test:app` to check the executable, its bundled files and its start-up behaviour. For the browser regressions, install the development dependency with `npm ci` and run `npm run test:browser`. The browser suite uses Chrome and checks the included executable. Set `RELAY_CHROME_PATH` if Chrome is installed outside the default location.

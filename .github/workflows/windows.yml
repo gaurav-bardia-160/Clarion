@@ -1,0 +1,46 @@
+name: Windows build and test
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Rule tests
+        run: npm test
+      - name: Build the app
+        run: npm run build
+      - name: Check the built app
+        run: npm run test:app
+      - name: Browser tests
+        run: npm run test:browser
+      - name: Save the app
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Clarion-Automation-Offline
+          path: outputs/Clarion-Automation-Offline.exe
+          if-no-files-found: error
+      - name: Save test screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-screenshots
+          path: tests/*.png
+          if-no-files-found: ignore

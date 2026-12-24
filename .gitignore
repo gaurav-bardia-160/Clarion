@@ -1,4 +1,5 @@
 /build/
+/outputs/
 /node_modules/
 /tests/*.png
 /tests/business-unseen.xlsx
