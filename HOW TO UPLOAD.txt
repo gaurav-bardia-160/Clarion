@@ -1,0 +1,26 @@
+Clarion final update, 24 December 2026
+Made for gaurav-bardia-160/Ai-Ignite, commit dea06cc
+
+The person who uploads needs write access to Ai-Ignite. Use a computer with Chrome or Edge.
+
+Upload on GitHub
+1. Unzip this file.
+2. Open https://github.com/gaurav-bardia-160/Ai-Ignite/upload/main
+3. Open the folder "Files to upload". Select everything inside it and drag it onto the GitHub page. Drag what is inside the folder, not the folder itself.
+4. Wait until all 56 files are listed. The file "Clarion app source v3.zip" is about 9 MB and takes the longest.
+5. In the first box, type: Fix payment, GST and quantity bugs and add the merged test report
+6. Press "Commit changes".
+
+If Ai-Ignite has changed since commit dea06cc, check with the person who changed it first. These files replace the ones with the same name.
+
+Check it (needs Node.js)
+Download the updated repo and run "npm test" in three folders: the main folder, Clarion-18.0/2B and Clarion-18.0/4B. Each run should end with "Passed payment wording, GST lines...".
+
+Build the demo app on Windows
+1. Quit any older Relay or Clarion app from the icon near the clock.
+2. Unzip "Clarion app source v3.zip".
+3. Open PowerShell in the ai-ignite folder and run:
+   powershell -ExecutionPolicy Bypass -File build.ps1 -Destination "$PWD\Clarion.exe"
+4. Open Clarion.exe and practise the demo with Wi-Fi off.
+
+If the build fails and Node.js is installed, run "node serve.cjs" in the same folder. Open the address it shows in Chrome.
