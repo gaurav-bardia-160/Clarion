@@ -23,7 +23,7 @@
     for (const key of ['label', 'source', 'updated', 'identity']) if (record[key] !== undefined && record[key] !== null && typeof record[key] !== 'string') fail(`has an unreadable ${key}`);
   }
 
-  // Revision numbers are used inside forms, so nothing except a whole number is accepted anywhere in the file.
+  // Revision numbers and import counts are printed as numbers, so nothing except a whole number is accepted for them.
   function checkNumbers(value, depth = 0) {
     if (depth > 40) throw new Error('This backup is nested too deeply to read. Nothing was changed.');
     if (!value || typeof value !== 'object') return;
@@ -55,6 +55,9 @@
     const auto = source.automation ?? {};
     if (['inbox', 'runs', 'planReviews'].some(key => auto[key] !== undefined && (!Array.isArray(auto[key]) || auto[key].some(item => !plain(item)))) || (auto.fingerprints !== undefined && !plain(auto.fingerprints))) {
       throw new Error('This backup is damaged: automation is unreadable. Nothing was changed.');
+    }
+    if ((auto.runs ?? []).some(run => ['processed', 'saved', 'review', 'duplicates', 'unchanged', 'errors'].some(key => run[key] !== undefined && !(Number.isSafeInteger(run[key]) && run[key] >= 0)))) {
+      throw new Error('This backup is damaged: an import count is unreadable. Nothing was changed.');
     }
     if (!Number.isSafeInteger(source.version) || source.version < 0) throw new Error('This backup is damaged: its version is unreadable. Nothing was changed.');
     const workspace = memory.currentWorkspace(source);

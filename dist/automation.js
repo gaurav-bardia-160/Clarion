@@ -253,7 +253,7 @@
 
   function runRow(log) {
     const details = [...(log.files ?? []), ...(log.notes ?? [])];
-    return `<tr><td>${escape(fmtDate(log.at))}</td><td>${escape(log.source)}${log.stopped ? ' · stopped' : ''}${details.length ? `<details><summary>Files and notes</summary><ul class="plain-list">${details.map(note => `<li>${escape(note)}</li>`).join('')}</ul></details>` : ''}</td><td>${log.saved}</td><td>${log.review}</td><td>${log.duplicates + log.unchanged}</td><td>${log.errors}</td></tr>`;
+    return `<tr><td>${escape(fmtDate(log.at))}</td><td>${escape(log.source)}${log.stopped ? ' · stopped' : ''}${details.length ? `<details><summary>Files and notes</summary><ul class="plain-list">${details.map(note => `<li>${escape(note)}</li>`).join('')}</ul></details>` : ''}</td><td>${escape(log.saved)}</td><td>${escape(log.review)}</td><td>${escape(log.duplicates + log.unchanged)}</td><td>${escape(log.errors)}</td></tr>`;
   }
 
   function ticketCard(item) {

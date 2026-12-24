@@ -137,6 +137,8 @@ assert.throws(damaged(copy => { copy.workspace.records[0].revision = '1"><img sr
 assert.throws(damaged(copy => { copy.workspace.records.push(copy.workspace.records[0]); }), /repeated/);
 assert.throws(damaged(copy => { copy.workspace.events = {}; }), /events is unreadable/);
 assert.throws(damaged(copy => { copy.workspace.automation = { inbox: 'x' }; }), /automation is unreadable/);
+assert.throws(damaged(copy => { copy.workspace.automation = { runs: [{ saved: '<meta http-equiv="refresh" content="0;url=https://example.com">' }] }; }), /import count/);
+assert.doesNotThrow(damaged(copy => { copy.workspace.automation = { runs: [{ saved: 1, review: 0, duplicates: 0, unchanged: 0, errors: 0 }] }; }));
 
 // C2. The same workspace is assessed once, and a changed one is assessed again.
 const assessment = state => core.assess(state.records, state.events, state.decisions, state.reviewHistory);
