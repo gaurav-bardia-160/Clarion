@@ -1,5 +1,0 @@
-Error: Startup failed
-    at start (<local-workspace>\work\clarion18\tests\vault.cjs:17:8)
-    at async startClock (<local-workspace>\work\clarion18\tests\vault.cjs:26:45)
-    at async setup (<local-workspace>\work\clarion18\tests\vault.cjs:28:2)
-    at async run (<local-workspace>\work\clarion18\tests\vault.cjs:46:16)

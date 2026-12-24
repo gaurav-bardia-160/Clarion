@@ -1,5 +1,0 @@
-Gmail pending check, failed persistence rollback, restart, offline, pause, reconnect and busy suppression passed.
-Cadence, revoked attachment, reconnect and repeated delivery passed.
-Passed local read-only Gmail page replay, crash before cursor commit, paused state, metadata exclusion and package collision.
-Passed selected threads, explicit Cc, recipient lists, MIME limits, encoded search, restart after expired cursor and interrupted synchronisation.
-Passed native Gmail metadata selection, label, display name and subject tests.

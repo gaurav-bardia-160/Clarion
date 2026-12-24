@@ -1,2 +1,0 @@
-Independent publisher fixture. Rejections 17. Staged, applied, forced failure restored, interrupted install recovered, rollback verified. Protected backup bytes, records, journal, accounts, policy and AI preferences retained.
-Separate model channel staged, installed and rolled back an isolated byte-identical copy of the supplied Qwen file. Launcher hash unchanged.

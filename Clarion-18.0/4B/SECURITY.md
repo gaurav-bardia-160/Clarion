@@ -1,7 +1,0 @@
-# Security scope
-
-Use a separate Windows profile, company login and a verified recovery copy. Personal browser records and optional statement rows rely on that browser profile. A personal reviewer name is self-reported. For protected records, the native save gate checks the current revision and owner name and prevents edits to prior review entries. Findings cannot sign a movement. Existing independent accounting and manager controls still apply. Sample scoring is opt-in, owner-controlled and restricted to examples. Review notes are never training labels.
-
-Local inference is bound to loopback with an ephemeral worker credential. Protected jobs create an activity entry before inference. A subsequent load can reconcile interrupted activity. The personal activity list keeps up to 100 metadata entries, pruning entries outside seven days on access. It can be cleared or changed by the profile owner. The external audit witness remains separate. Full forensic continuity, every interruption point and resistance to whole-machine rollback are unproven.
-
-See the boundary, governance, hybrid, company, admin, watch, vault, queue-ai, lifecycle and updates logs under evidence. Negative cases include untrusted output, stale approvals, role escalation, model failure, corruption, replay, interruption and rollback. Synthetic publisher tests do not establish production signing authority. Local hashes check integrity against a trusted copy. A local manifest alone cannot establish publisher identity.

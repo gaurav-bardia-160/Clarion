@@ -1,4 +1,0 @@
-Reopened edits survived a second review and reload.
-Passed interrupted reader recovery, hash mismatch and review-only retry.
-Passed local WAV selection, manual transcript review, source association and restricted speech contract.
-Passed saved layout reuse, deletion, draft recovery, field edits and raw source exclusion.

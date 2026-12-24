@@ -1,5 +1,0 @@
-Passed autonomous new-record saving, finance approval gate, content deduplication, and audit counts.
-Passed atomic conflict preflight across two separate files.
-Passed draft preservation, changed proposal review, and queue/policy/approval persistence after restart.
-Passed split batches, restart, combined review, exclusion, correction and explicit save.
-Passed repeated unattended folder scans, read-only source handling, pause, mobile layout, and offline network isolation.
