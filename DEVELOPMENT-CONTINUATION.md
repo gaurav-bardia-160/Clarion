@@ -1,12 +1,20 @@
 # Clarion development continuation
 
+## Fixed after the 24 December 2026 production test
+
+- `tests/production-fixes.cjs` and `tests/production-fixes-app.cjs` hold a check for each reported problem.
+- `RelayImpact.recordIndex` is the only way to find the saved copy of a record. It reads keys from the fields, so records saved by earlier versions keep their ids and are still found. Use `docRef` to compare document numbers and `ref` only for loose links.
+- `RelayImpact.invoiceTotals` decides whether a bill adds up, including rupee rounding, cess and TCS. `unitAmount` reads prices with up to four decimals; `amount` stays exact to the paisa.
+- `RelayImpact.RECORD_LIMIT` is the workspace limit. Opening Plan a purchase takes about 3 seconds with 15,000 records on a two-core machine.
+- `approvers.js` holds approval PINs. Add any new approval form to `guarded` in `business.js`.
+- Still open: a code-signing certificate, a licence, sharing between computers, credit and debit notes as records, a test import into Tally Prime, handwritten bills, and accuracy on a set of real customer bills.
+
 ## Fixed after the December 2026 deep test
 
 - `tests/report-fixes.cjs` and `tests/report-fixes-app.cjs` hold one check for each reported bug.
 - `RelayImpact.date` is the only date reader. Numeric dates are day first; 12/31/2026 is reported as unreadable instead of guessed.
 - `RelayImpact.problems` lists values the app cannot use. Imported invoices and payments with one stay in the inbox. `gaps` lists details that are only a warning.
 - `backup.js` writes and checks backup files. Add any new workspace list to `lists` or `maps` there.
-- Still open: credit and debit notes as records, record keys that let two documents share one reference (the import only warns), event history that is never pruned, compensation cess, encryption, and a test import into Tally Prime.
 
 ## Implemented in 12.0
 

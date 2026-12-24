@@ -1,7 +1,10 @@
 (() => {
   'use strict';
-  const normalize = value => String(value ?? '').normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  // Letters and digits of every script are kept, so names in Hindi or Gujarati stay different from each other. Accents are dropped.
+  const normalize = value => String(value ?? '').normalize('NFKD').toLowerCase().replace(/(?:[^\p{L}\p{M}\p{N}]|[\u0300-\u036f])+/gu, ' ').trim();
   const ref = value => normalize(value).replace(/ /g, '');
+  // A document number as it identifies one document. INV-12 and INV 12 are the same number; INV-1/2 is a different one.
+  const docRef = value => normalize(value).replace(/(?<=\p{N}) (?=\p{N})/gu, '-').replace(/ /g, '');
   const supplierKey = value => ref(normalize(value).replace(/\b(?:private|pvt|limited|ltd|llc|llp|inc|incorporated)\b/g, ''));
   const currencies = ['INR', 'USD', 'EUR', 'GBP'];
   const months = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
@@ -27,6 +30,8 @@
     const parsed = new Date(iso + 'T00:00:00Z');
     return Number.isFinite(+parsed) && parsed.toISOString().startsWith(iso) ? +parsed : null;
   };
+  // Suppliers may restart bill numbers on 1 April, so a bill is identified together with its financial year.
+  const financialYear = value => { const at = date(value); if (at === null) return ''; const day = new Date(at); return String(day.getUTCFullYear() - (day.getUTCMonth() < 3 ? 1 : 0)); };
   const isoDate = value => { const at = date(value); return at === null ? '' : new Date(at).toISOString().slice(0, 10); };
   const integer = value => /^\d+$/.test(String(value ?? '').trim()) && Number.isSafeInteger(+value) ? +value : null;
   const quantityScaled = value => {
@@ -61,8 +66,30 @@
     const cents = (Number(match[2].replace(/,/g, '')) * 100 + Number((match[3] || '').padEnd(2, '0'))) * (match[1] ? -1 : 1);
     return Number.isSafeInteger(cents) ? cents : null;
   }
+  // Unit prices may have up to four decimals (₹0.125 a piece). The result is in paise and can be a fraction of one.
+  function unitAmount(value) {
+    const text = String(value ?? '').trim();
+    const match = text.match(/^(.*\d)\.(\d{3,4})(\s*(?:INR|USD|GBP|EUR)?\s*(?:\/-)?)$/i);
+    if (!match) return amount(text);
+    const whole = amount(match[1] + match[3]);
+    if (whole === null) return null;
+    const fraction = Number(match[2].padEnd(4, '0'));
+    return (whole * 100 + (/^\s*-/.test(text) ? -fraction : fraction)) / 100;
+  }
+  // Price times quantity in whole paise. Quantity is in thousandths.
+  function priceFor(unit, scaled) {
+    const product = BigInt(Math.round(unit * 100)) * BigInt(scaled);
+    const half = product < 0n ? -50000n : 50000n;
+    return safe(Number((product + half) / 100000n));
+  }
   const safe = value => Number.isSafeInteger(value) ? value : null;
-  const money = (cents, currency) => cents === null ? 'Unavailable' : new Intl.NumberFormat('en-IN', { style: 'currency', currency, minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(cents / 100);
+  // A currency Clarion does not support, or none, shows the plain number. It must never stop a page from opening.
+  const money = (cents, currency) => {
+    if (cents === null || cents === undefined) return 'Unavailable';
+    const digits = { minimumFractionDigits: 0, maximumFractionDigits: Number.isInteger(cents) ? 2 : 4 };
+    try { return new Intl.NumberFormat('en-IN', { style: 'currency', currency, ...digits }).format(cents / 100); }
+    catch { return `${new Intl.NumberFormat('en-IN', digits).format(cents / 100)} (currency unclear)`; }
+  };
   const declaredCurrency = fields => {
     const tokens = [fields.currency, fields.total, fields.subtotal, fields.amount, fields.unitPrice, fields.fees].filter(Boolean).join(' ');
     const seen = currencies.filter(code => new RegExp(`(?<![a-z])${code}(?![a-z])`, 'i').test(tokens) || ({ INR: /₹|\bRs\.?\s*\d/i, USD: /\$/, EUR: /€/, GBP: /£/ })[code].test(tokens));
@@ -78,7 +105,7 @@
     minQuantity: 'Minimum order quantity', validThrough: 'Valid through', promisedDelivery: 'Promised delivery date',
     invoiceId: 'Invoice number', total: 'Invoice total', subtotal: 'Subtotal', tax: 'Tax', date: 'Document date',
     invoiceItems: 'Invoice lines', supplierGstin: 'Supplier GSTIN', buyerGstin: 'Billed to GSTIN', placeOfSupply: 'Place of supply', hsn: 'HSN code',
-    cgst: 'CGST', sgst: 'SGST', igst: 'IGST', irn: 'E-invoice IRN', lineNumber: 'Line number', lineSubtotal: 'Line subtotal', lineFreight: 'Line freight',
+    cgst: 'CGST', sgst: 'SGST', igst: 'IGST', cess: 'GST cess', tcs: 'TCS', irn: 'E-invoice IRN', lineNumber: 'Line number', lineSubtotal: 'Line subtotal', lineFreight: 'Line freight',
     receiptId: 'Goods receipt number', accepted: 'Accepted units', rejected: 'Rejected units', receiver: 'Received by',
     paymentId: 'Payment reference', amount: 'Payment amount', status: 'Status', currency: 'Currency',
     voltage: 'Voltage', current: 'Current', connector: 'Connector', width: 'Mounting width', weight: 'Weight', cable: 'Cable length',
@@ -88,7 +115,7 @@
   const types = {
     order: { name: 'Customer order', group: 'Sales', required: ['orderId'], fields: ['orderId', 'customer', 'sku', 'title', 'quantity', 'unitPrice', 'currency', 'date', 'due', 'status'] },
     quote: { name: 'Supplier quotation', group: 'Purchasing', required: ['supplier'], fields: ['quoteId', 'orderId', 'sku', 'title', 'supplier', 'available', 'minQuantity', 'unitPrice', 'fees', 'leadDays', 'currency', 'date', 'validThrough', 'promisedDelivery', 'status', ...specs] },
-    invoice: { name: 'Invoice', group: 'Finance', required: ['invoiceId', 'supplier'], fields: ['invoiceId', 'orderId', 'quoteId', 'supplier', 'sku', 'quantity', 'subtotal', 'tax', 'total', 'currency', 'date', 'invoiceItems', 'supplierGstin', 'buyerGstin', 'placeOfSupply', 'hsn', 'cgst', 'sgst', 'igst', 'irn'] },
+    invoice: { name: 'Invoice', group: 'Finance', required: ['invoiceId', 'supplier'], fields: ['invoiceId', 'orderId', 'quoteId', 'supplier', 'sku', 'quantity', 'subtotal', 'tax', 'total', 'currency', 'date', 'invoiceItems', 'supplierGstin', 'buyerGstin', 'placeOfSupply', 'hsn', 'cgst', 'sgst', 'igst', 'cess', 'tcs', 'irn'] },
     receipt: { name: 'Goods receipt', group: 'Receiving', required: ['receiptId', 'orderId', 'sku', 'supplier', 'accepted', 'date'], fields: ['receiptId', 'orderId', 'sku', 'supplier', 'accepted', 'rejected', 'date', 'receiver'] },
     payment: { name: 'Payment', group: 'Finance', required: ['invoiceId', 'amount'], fields: ['paymentId', 'invoiceId', 'supplier', 'amount', 'currency', 'date', 'status'] },
     spec: { name: 'Product specification', group: 'Product and quality', required: ['sku'], fields: ['sku', 'title', ...specs] },
@@ -96,7 +123,26 @@
     packaging: { name: 'Packaging proof', group: 'Product and quality', required: ['sku'], fields: ['sku', 'title', ...specs] }
   };
   const labelId = (kind, f) => ({ order: f.orderId, quote: f.quoteId || f.supplier, invoice: f.invoiceId, receipt: f.receiptId, payment: f.paymentId || f.invoiceId, spec: f.sku, listing: f.sku, packaging: f.sku })[kind];
-  const recordKey = (kind, f) => `${kind}:${({ order: [f.orderId, f.sku], quote: f.quoteId ? [supplierKey(f.supplier), f.quoteId, f.sku] : [f.orderId, f.sku, supplierKey(f.supplier), f.date], invoice: [supplierKey(f.supplier), f.invoiceId], receipt: [supplierKey(f.supplier), f.receiptId, f.orderId, f.sku], payment: f.paymentId ? [supplierKey(f.supplier), f.paymentId] : [f.invoiceId, supplierKey(f.supplier), f.date, f.amount], spec: [f.sku], listing: [f.sku || f.barcode || f.title], packaging: [f.sku || f.barcode || f.title] })[kind].map(ref).join('|')}`;
+  const recordKey = (kind, f) => `${kind}:${({ order: [f.orderId, f.sku], quote: f.quoteId ? [supplierKey(f.supplier), f.quoteId, f.sku] : [f.orderId, f.sku, supplierKey(f.supplier), f.date], invoice: [supplierKey(f.supplier), f.invoiceId, ...(financialYear(f.date) ? [`fy${financialYear(f.date)}`] : [])], receipt: [supplierKey(f.supplier), f.receiptId, f.orderId, f.sku], payment: f.paymentId ? [supplierKey(f.supplier), f.paymentId] : [f.invoiceId, supplierKey(f.supplier), f.date, f.amount], spec: [f.sku], listing: [f.sku || f.barcode || f.title], packaging: [f.sku || f.barcode || f.title] })[kind].map(docRef).join('|')}`;
+  // Finds the saved copy of a record. Saved records are read again here, so ones stored under an older key are still found.
+  // A bill without a readable date matches a dated bill with the same supplier and number, and the other way round.
+  const looseKey = record => record.type === 'invoice' ? recordKey('invoice', { ...record.fields, date: '' }) : recordKey(record.type, record.fields);
+  function recordIndex(records) {
+    const exact = new Map(), loose = new Map();
+    const index = {
+      add(record) { const key = recordKey(record.type, record.fields); exact.set(key, record); if (!loose.has(looseKey(record))) loose.set(looseKey(record), new Set()); loose.get(looseKey(record)).add(record); },
+      remove(record) { const key = recordKey(record.type, record.fields); if (exact.get(key) === record) exact.delete(key); loose.get(looseKey(record))?.delete(record); },
+      get(record) {
+        const found = exact.get(recordKey(record.type, record.fields));
+        if (found || record.type !== 'invoice') return found;
+        const others = [...loose.get(looseKey(record)) ?? []];
+        if (!financialYear(record.fields.date)) return others.sort((a, b) => (date(b.fields.date) ?? 0) - (date(a.fields.date) ?? 0))[0];
+        return others.find(item => !financialYear(item.fields.date));
+      }
+    };
+    for (const record of records) index.add(record);
+    return index;
+  }
   function missing(kind, fields) {
     if (['listing', 'packaging'].includes(kind) && (String(fields.title ?? '').trim() || String(fields.barcode ?? '').trim())) return [];
     if (kind === 'receipt') {
@@ -110,15 +156,15 @@
     }
     return types[kind].required.filter(key => !String(fields[key] ?? '').trim());
   }
-  const moneyFields = ['subtotal', 'tax', 'total', 'cgst', 'sgst', 'igst', 'amount', 'unitPrice', 'fees'];
+  const moneyFields = ['subtotal', 'tax', 'total', 'cgst', 'sgst', 'igst', 'cess', 'tcs', 'amount', 'unitPrice', 'fees'];
   // Values the rest of the app cannot use. Invoices and payments with one of these are not saved from an import until it is corrected.
   function problems(kind, fields) {
     const found = [];
     const given = key => String(fields[key] ?? '').trim();
     for (const key of moneyFields) {
-      if (types[kind].fields.includes(key) && given(key) && amount(given(key)) === null) found.push(`${fieldLabels[key]} “${given(key).slice(0, 40)}” cannot be read as an amount in rupees and paise.`);
+      if (types[kind].fields.includes(key) && given(key) && (key === 'unitPrice' ? unitAmount : amount)(given(key)) === null) found.push(`${fieldLabels[key]} “${given(key).slice(0, 40)}” cannot be read as an amount in rupees and paise.`);
     }
-    if (['invoice', 'payment'].includes(kind) && declaredCurrency(fields) === null) found.push(`Currency “${given('currency') || 'mixed'}” is unclear. Use one of ${currencies.join(', ')}.`);
+    if (['invoice', 'payment', 'quote', 'order'].includes(kind) && declaredCurrency(fields) === null) found.push(`Currency “${given('currency') || 'mixed'}” is unclear. Use one of ${currencies.join(', ')}.`);
     if (types[kind].fields.includes('date') && given('date') && date(given('date')) === null) found.push(`${fieldLabels.date} “${given('date').slice(0, 40)}” cannot be read. Use day/month/year, for example 31/12/2026.`);
     if (kind !== 'invoice') return found;
     if (moneyFields.some(key => types.invoice.fields.includes(key) && (amount(given(key)) ?? 0) < 0)) found.push('An amount is negative. Clarion does not record credit notes yet, so keep this document out of the invoice list.');
@@ -176,6 +222,41 @@
     if (sum === null) errors.push('The line subtotal sum exceeds the supported amount.');
     return { expanded: true, rows, errors, subtotal: errors.length ? null : sum };
   }
+  // Subtotal, GST, cess and TCS against the printed total. Rupee bills are usually rounded to a whole rupee, which is not an error.
+  function invoiceTotals(fields) {
+    const total = amount(fields.total), subtotal = amount(fields.subtotal), tax = amount(fields.tax);
+    if (total === null || subtotal === null || tax === null) return null;
+    const cess = amount(fields.cess) ?? 0, tcs = amount(fields.tcs) ?? 0;
+    const expected = safe(subtotal + tax + cess + tcs);
+    if (expected === null) return null;
+    const difference = total - expected;
+    const rounded = difference !== 0 && currencyOf(fields) === 'INR' && total % 100 === 0 && Math.abs(difference) < 100;
+    return { expected, difference, rounded, charges: cess + tcs, ok: difference === 0 || rounded };
+  }
+  // The bills a payment can belong to. More than one means the reference alone does not settle it.
+  function paymentTargets(payment, invoices) {
+    const f = payment.fields, vendor = supplierKey(f.supplier);
+    let found = invoices.filter(item => ref(item.fields.invoiceId) === ref(f.invoiceId) && (!vendor || supplierKey(item.fields.supplier) === vendor));
+    const same = found.filter(item => docRef(item.fields.invoiceId) === docRef(f.invoiceId));
+    if (same.length) found = same;
+    if (found.length < 2 || new Set(found.map(item => supplierKey(item.fields.supplier))).size > 1) return found;
+    // One supplier used the number in two financial years.
+    const paid = date(f.date), before = paid === null ? [] : found.filter(item => date(item.fields.date) !== null && date(item.fields.date) <= paid);
+    if (before.length === 1) return before;
+    const exact = found.filter(item => amount(item.fields.total) !== null && amount(item.fields.total) === amount(f.amount));
+    return exact.length === 1 ? exact : found;
+  }
+  // INV-104, 104, INV-104A and INV-1O4 look like one bill number typed in different ways.
+  function numberCore(value) {
+    const text = normalize(value).replace(/(?<=\d)[oil](?=\d)|(?<=\d)[oil](?= |$)|(?<=(?:^| )(?:[oil]?))[oil](?=\d)/g, char => char === 'o' ? '0' : '1');
+    return (text.match(/\d+/g) ?? []).map(part => part.replace(/^0+(?=\d)/, ''));
+  }
+  function similarNumber(a, b) {
+    const left = numberCore(a), right = numberCore(b);
+    if (!left.length || !right.length || left.at(-1).length < 2 && left.join() !== right.join()) return false;
+    const [short, long] = left.length <= right.length ? [left, right] : [right, left];
+    return short.every((part, index) => part === long[long.length - short.length + index]);
+  }
   const words = value => new Set(normalize(value).replace(/\b(?:the|a|an|of|with|for|and)\b/g, '').split(/\s+/).filter(Boolean));
   function nameSimilarity(a, b) {
     const left = words(a);
@@ -220,23 +301,22 @@
   }
 
   function costFor(quote, quantityValue) {
-    const unit = amount(quote.fields.unitPrice);
+    const unit = unitAmount(quote.fields.unitPrice);
     const fees = amount(quote.fields.fees);
     const currency = currencyOf(quote.fields);
     const scaled = Number.isFinite(quantityValue) && quantityValue > 0 ? Math.round(quantityValue * 1000) : 0;
     if (unit === null || unit < 0 || fees === null || fees < 0 || !currency || !scaled || Math.abs(scaled / 1000 - quantityValue) > 1e-9) return null;
-    const product = unit * scaled;
-    if (!Number.isSafeInteger(product)) return null;
-    const cents = safe(Math.round(product / 1000) + fees);
+    const product = priceFor(unit, scaled);
+    const cents = product === null ? null : safe(product + fees);
     return cents === null ? null : { cents, currency };
   }
 
   function scenario(order, quote, alternative, requestedQuantity, start) {
     const first = costFor(quote, requestedQuantity);
     const second = costFor(alternative, requestedQuantity);
-    const salePrice = amount(order.fields.unitPrice);
+    const salePrice = unitAmount(order.fields.unitPrice);
     const orderCurrency = currencyOf(order.fields);
-    const proceeds = salePrice !== null && salePrice >= 0 && orderCurrency && requestedQuantity > 0 ? safe(salePrice * requestedQuantity) : null;
+    const proceeds = salePrice !== null && salePrice >= 0 && orderCurrency && requestedQuantity > 0 ? priceFor(salePrice, Math.round(requestedQuantity * 1000)) : null;
     const contribution = cost => proceeds !== null && cost?.currency === orderCurrency ? { cents: proceeds - cost.cents, currency: orderCurrency } : null;
     const need = date(order.fields.due);
     const startDay = date(start);
@@ -448,7 +528,14 @@
     const invoiceRefs = groupBy(invoices, item => ref(item.fields.invoiceId));
     const ordersByRef = groupBy(orders, item => ref(item.fields.orderId));
     const quoteOrders = groupBy(quotes, item => ref(item.fields.orderId));
-    const paymentsByRef = groupBy(payments, item => ref(item.fields.invoiceId));
+    const paymentLinks = new Map(), ambiguousPayments = new Set();
+    for (const payment of payments) {
+      const targets = paymentTargets(payment, invoiceRefs.get(ref(payment.fields.invoiceId)) ?? []);
+      if (targets.length > 1) ambiguousPayments.add(payment.id);
+      if (targets.length !== 1) continue;
+      if (!paymentLinks.has(targets[0].id)) paymentLinks.set(targets[0].id, []);
+      paymentLinks.get(targets[0].id).push(payment);
+    }
     const billedByOrder = new Map();
     const ordersBySku = groupBy(orders, item => ref(item.fields.sku));
     const specsBySku = approvedSpecs(records, history);
@@ -514,11 +601,11 @@
     for (const invoice of invoices) {
       const f = invoice.fields;
       const currency = currencyOf(f);
-      const total = amount(f.total), subtotal = amount(f.subtotal), tax = amount(f.tax);
+      const total = amount(f.total), subtotal = amount(f.subtotal), totals = invoiceTotals(f);
       if (!currency || total === null) issue('invoice-value', 'Invoice amount or currency needs verification',
         [`Invoice ${invoice.label} reports “${f.total || 'no total'}” and currency “${f.currency || 'unspecified'}”.`], [invoice], 'Check the source amount and currency before relying on financial comparisons.', 'Possible');
-      if (currency && total !== null && subtotal !== null && tax !== null && safe(subtotal + tax) !== null && total !== subtotal + tax) issue('invoice-math', 'Invoice total does not reconcile',
-        [`Printed total ${money(total, currency)}.`, `Subtotal plus tax ${money(subtotal + tax, currency)}.`], [invoice], 'Ask for a corrected invoice before approving it.', 'Documented', { cents: Math.abs(total - subtotal - tax), currency, label: 'Amount discrepancy' });
+      if (currency && totals && !totals.ok) issue('invoice-math', 'Invoice total does not reconcile',
+        [`Printed total ${money(total, currency)}.`, `Subtotal plus tax${totals.charges ? ', cess and TCS' : ''} ${money(totals.expected, currency)}.`], [invoice], 'Ask for a corrected invoice before approving it.', 'Documented', { cents: Math.abs(totals.difference), currency, label: 'Amount discrepancy' });
       const details = detailsByInvoice.get(invoice.id);
       if (details.errors.length) issue('invoice-lines-incomplete', 'Invoice lines need verification', details.errors, [invoice],
         'Compare each printed line with the saved breakdown and correct the references, amounts or duplicate line numbers.', 'Possible');
@@ -562,10 +649,7 @@
     }
     for (const invoice of invoices) {
       const f = invoice.fields, currency = currencyOf(f), total = amount(f.total);
-      const linked = (paymentsByRef.get(ref(f.invoiceId)) ?? []).filter(payment => {
-        const vendor = supplierKey(payment.fields.supplier);
-        return vendor ? vendor === supplierKey(f.supplier) : (invoiceRefs.get(ref(f.invoiceId))?.length ?? 0) === 1;
-      });
+      const linked = paymentLinks.get(invoice.id) ?? [];
       linked.forEach(payment => link(invoice, payment, payment.fields.supplier ? 'Invoice reference and supplier' : 'Unique invoice reference'));
       for (const payment of linked) {
         const paymentCurrency = currencyOf(payment.fields);
@@ -598,10 +682,9 @@
         [`${payment.label} has payment status “${payment.fields.status || 'blank'}”.`, 'A blank or unknown payment status cannot show whether this payment was made.'], [payment],
         'Confirm from the bank or ledger whether this payment was made, then set the status.', 'Possible');
       const candidates = invoiceRefs.get(ref(payment.fields.invoiceId)) ?? [];
-      const vendor = supplierKey(payment.fields.supplier);
-      const matched = vendor ? candidates.some(invoice => supplierKey(invoice.fields.supplier) === vendor) : candidates.length === 1;
+      const matched = paymentTargets(payment, candidates).length === 1;
       if (!matched && (settled(payment.fields.status) || pending(payment.fields.status))) issue('unmatched-payment', 'Payment needs a matching invoice',
-        [`${payment.label} references ${payment.fields.invoiceId}.`, candidates.length ? 'The invoice reference is ambiguous or belongs to another recorded supplier.' : 'No invoice with this reference is saved in the register.'],
+        [`${payment.label} references ${payment.fields.invoiceId}.`, ambiguousPayments.has(payment.id) ? 'More than one saved invoice matches this reference.' : candidates.length ? 'The invoice reference is ambiguous or belongs to another recorded supplier.' : 'No invoice with this reference is saved in the register.'],
         [payment, ...candidates], 'Verify the supplier and invoice reference against the bank or accounts-payable record.', 'Possible');
     }
 
@@ -621,6 +704,20 @@
         link(first, second, 'Same amount, nearby dates and similar supplier names', 'Possible');
         issue('invoice-repeat', 'Two invoices may describe the same charge', [`${first.label} from ${a.supplier} and ${second.label} from ${b.supplier}.`, `Same total and dates within three days (${a.date}, ${b.date}).`], [first, second], 'Compare the source documents, line items and payment history before posting either copy.', 'Possible', { cents: amount(a.total), currency: currencyOf(a), label: 'Potential repeat charge' });
       }
+    }
+
+    // The same bill sent again later usually keeps most of its number: 104, INV-104, INV-104A.
+    const numbered = groupBy(invoices, item => supplierKey(item.fields.supplier) && numberCore(item.fields.invoiceId).length ? `${supplierKey(item.fields.supplier)}|${numberCore(item.fields.invoiceId).at(-1)}` : '');
+    for (const group of numbered.values()) for (let i = 0; i < group.length; i += 1) for (const second of group.slice(i + 1)) {
+      const first = group[i], a = first.fields, b = second.fields;
+      const left = amount(a.total), right = amount(b.total), currency = currencyOf(a);
+      if (!(left > 0) || !(right > 0) || !currency || currency !== currencyOf(b) || Math.abs(left - right) > 100 || !similarNumber(a.invoiceId, b.invoiceId)) continue;
+      const dateA = date(a.date), dateB = date(b.date);
+      if (dateA !== null && dateB !== null && Math.abs(dateA - dateB) > 90 * 864e5 || a.orderId && b.orderId && ref(a.orderId) !== ref(b.orderId)) continue;
+      if (byIssueId.has(`invoice-repeat:${[first.id, second.id].sort().join('::')}`)) continue;
+      link(first, second, 'Same supplier and amount with a similar invoice number', 'Possible');
+      issue('invoice-repeat', 'Two invoices may describe the same charge', [`${first.label} and ${second.label} from ${a.supplier}.`, `Similar invoice numbers and totals (${a.date || 'no date'}, ${b.date || 'no date'}).`], [first, second],
+        'Compare the source documents, line items and payment history before posting either copy.', 'Possible', { cents: Math.min(left, right), currency, label: 'Potential repeat charge' });
     }
 
     for (const item of records.filter(record => ['quote', 'listing', 'packaging'].includes(record.type))) {
@@ -645,9 +742,9 @@
       const impactOrder = affected.length === 1 ? affected[0] : null;
       const orderQuantity = impactOrder ? globalThis.RelayImpact.quantity(impactOrder.fields.quantity) : null;
       const quantity = orderQuantity;
-      const unit = impactOrder ? amount(impactOrder.fields.unitPrice) : null;
+      const unit = impactOrder ? unitAmount(impactOrder.fields.unitPrice) : null;
       const orderCurrency = impactOrder ? currencyOf(impactOrder.fields) : null;
-      const cents = quantity > 0 && unit > 0 ? safe(quantity * unit) : null;
+      const cents = quantity > 0 && unit > 0 ? priceFor(unit, Math.round(quantity * 1000)) : null;
       issue(`spec-${item.type}`, `${types[item.type].name} conflicts with the approved specification`,
         [...differences.map(key => `${fieldLabels[key]} on ${f.sku}: approved “${baseline.fields[key]}”, record says “${f[key]}”.`), ...(affected.length ? [`${affected.length} open order line(s) reference the same SKU.`] : [])],
         [item, baseline, ...affected], item.type === 'quote' ? 'Ask the supplier for a compliant component or have engineering review the deviation.' : 'Correct the affected copy or proof and get the revised version approved before release.', 'Documented',
@@ -684,6 +781,8 @@
     return { links: [...links.values()], issues, specsBySku, receivingByOrder };
   }
 
-  globalThis.RelayImpact = Object.freeze({ normalize, ref, supplierKey, date, isoDate, amount, money, integer, quantity, mixedUnits, paymentState, types, fieldLabels, specs, missing, problems, gaps, differentDocument, blocksImport, makeRecord,
+  // The most records one workspace holds.
+  const RECORD_LIMIT = 15000;
+  globalThis.RelayImpact = Object.freeze({ RECORD_LIMIT, normalize, ref, docRef, recordIndex, invoiceTotals, paymentTargets, similarNumber, unitAmount, priceFor, financialYear, supplierKey, date, isoDate, amount, money, integer, quantity, mixedUnits, paymentState, types, fieldLabels, specs, missing, problems, gaps, differentDocument, blocksImport, makeRecord,
     scenario, costFor, assess, approvedSpecs, currencyOf, declaredCurrency, arrival, invoiceDetails, invoiceLineKeys });
 })();

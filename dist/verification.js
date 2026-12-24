@@ -4,14 +4,19 @@
   const core = globalThis.RelayImpact;
   const tone = state => state === 'Verified' || state === 'Approved' ? 'green' : state === 'Incomplete' || state === 'Human review' ? 'blue' : 'amber';
 
+  // The PIN box appears only after approval PINs have been set up.
+  const pinBox = (file, label) => globalThis.ClarionApprovers?.list(file).length ? `<label>${label}<input name="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="12" required></label>` : '';
+  const checked = item => item?.pinChecked === true ? ' · PIN checked' : '';
+
   function quotePanel(file, record, { esc, badge }) {
     const approval = file.quoteApprovals?.[record.id];
-    if (firewall.isQuoteApproved(record, approval)) return `<p class="review-record">${badge('Terms approved', 'green')} ${esc(approval.author)} · ${esc(approval.note)}</p>`;
+    if (firewall.isQuoteApproved(record, approval)) return `<p class="review-record">${badge('Terms approved', 'green')} ${esc(approval.author)}${checked(approval)} · ${esc(approval.note)}</p>`;
     return `<section class="receipt-checks"><h3 class="record-subheading">Quotation verification</h3>
       ${approval ? '<p class="muted-copy">The terms changed after the previous approval.</p>' : ''}
       <form class="business-form decision-form" data-business-form="approve-quote" data-id="${esc(record.id)}" data-revision="${record.revision}">
         <label>Quote reviewer<input name="author" required maxlength="80"></label>
         <label>Approval note<input name="note" required maxlength="500"></label>
+        ${pinBox(file, 'Quote reviewer PIN')}
         <button class="button button-outline button-small">Approve current terms</button>
       </form></section>`;
   }
@@ -28,16 +33,16 @@
       <details class="record-revisions" ${draft || state.verificationPolicyOpen ? 'open' : ''}><summary>Review or change policy</summary>
       ${draft ? `<p><strong>Draft</strong> · ${esc(describe(draft))}</p>
         <p>Matches ${file.records.filter(row => row.type === 'invoice' && firewall.triggers(row.fields, draft)).length} saved invoice(s) under the proposed terms.</p>
-        <form class="business-form edit-form action-form" data-business-form="publish-invoice-policy" data-id="${esc(draft.id)}"><label>Policy reviewer<input name="author" required maxlength="80"></label>
+        <form class="business-form edit-form action-form" data-business-form="publish-invoice-policy" data-id="${esc(draft.id)}"><label>Policy reviewer<input name="author" required maxlength="80"></label>${pinBox(file, 'Policy reviewer PIN')}
         <button class="button button-outline button-small">Activate policy</button></form>` : ''}
       <form class="business-form edit-form action-form" data-business-form="draft-invoice-policy"><input type="hidden" name="previous" value="${esc(draft?.id)}"><div class="record-fields">
         <label>Approval threshold<input name="amount" inputmode="decimal" maxlength="30" required></label>
         <div class="business-field"><label for="policy-currency">Policy currency</label><select id="policy-currency" name="currency">${['INR', 'USD', 'EUR', 'GBP'].map(value => option(value, value, value === (active?.currency ?? 'INR'))).join('')}</select></div>
         <label>Effective date<input name="effective" type="date" required></label>
         <label>Manager name<input name="manager" maxlength="80" required></label>
-        <label>Policy author<input name="author" maxlength="80" required></label></div>
+        <label>Policy author<input name="author" maxlength="80" required></label>${pinBox(file, 'Policy author PIN')}</div>
         <button class="button button-outline button-small">Save policy draft</button></form>
-      ${events.length ? `<h3 class="record-subheading">Activated versions</h3><ul class="plain-list">${events.slice(0, 10).map(rule => `<li>${esc(describe(rule))} Approved by ${esc(rule.approvedBy)}.</li>`).join('')}</ul>` : ''}</details></div></section>`;
+      ${events.length ? `<h3 class="record-subheading">Activated versions</h3><ul class="plain-list">${events.slice(0, 10).map(rule => `<li>${esc(describe(rule))} Approved by ${esc(rule.approvedBy)}${checked(rule)}.</li>`).join('')}</ul>` : ''}</details></div></section>`;
   }
 
   function policySuggestion(file) {
@@ -65,7 +70,8 @@
     const latestHold = report.reviews.findLast(item => item.status === 'Held' && item.signature === report.signature);
     const pastHold = report.reviews.findLast(item => item.status === 'Held');
     let status = '';
-    if (report.approval) status = `<p class="review-record">Approved by <strong>${esc(report.approval.author)}</strong> · ${esc(report.approval.note)}
+    if (report.approval) status = `<p class="review-record">Approved by <strong>${esc(report.approval.author)}</strong>${checked(report.approval)} · ${esc(report.approval.note)}
+      ${report.approval.exceptions?.length ? `<br>Approved with a reason while these were open: ${report.approval.exceptions.map(name => `<span>${esc(name)}</span>`).join(', ')}.` : ''}
       ${report.approval.correctedHoldAt ? '<br>Previous hold cleared after evidence was reviewed.' : ''}</p>`;
     else if (pastApproval) status = '<p class="business-notice warn">Evidence changed since approval. Review the current checks before approving again.</p>';
     else if (latestHold) status = `<p class="business-notice warn">Held by ${esc(latestHold.author)} · ${esc(latestHold.note)}</p>`;
@@ -95,14 +101,19 @@
         ${[...receiving].map(([orderId, sku]) => ui.button(`Record delivery for ${esc(sku)}`, 'receipt-from-invoice',
           `data-order-id="${esc(orderId)}" data-invoice-id="${esc(id)}"`)).join('')}</div></div>` : ''}
       ${report.needsManager ? `<form class="business-form decision-form" data-business-form="manager-review" data-id="${esc(id)}" data-base="${esc(report.base)}">
-        <label>Manager sign-off<input name="author" maxlength="80" required></label><label>Sign-off note<input name="note" maxlength="500" required></label>
+        <label>Manager sign-off<input name="author" maxlength="80" required></label><label>Sign-off note<input name="note" maxlength="500" required></label>${pinBox(file, 'Manager PIN')}
         <button class="button button-outline button-small">Record manager sign-off</button></form>` : ''}
       ${(!report.approval && (!latestHold || report.state === 'Verified')) ? `<form class="business-form decision-form" data-business-form="verify-invoice" data-id="${esc(id)}" data-signature="${esc(report.signature)}">
-        <label>Invoice reviewer<input name="author" maxlength="80" required></label><label>Invoice decision note<input name="note" maxlength="500" required></label>
+        <label>Invoice reviewer<input name="author" maxlength="80" required></label><label>Invoice decision note<input name="note" maxlength="500" required></label>${pinBox(file, 'Reviewer PIN')}
         <input type="hidden" name="status" value="${report.state === 'Verified' ? 'Approved' : 'Held'}">
         <button class="button button-dark button-small">${report.state === 'Verified' ? 'Approve verified invoice' : 'Record hold'}</button></form>` : ''}
+      ${!report.approval && report.exceptable ? `<details class="record-revisions"><summary>Approve with a reason</summary><p class="muted-copy">Use this when the bill is right but some evidence does not apply, such as a rent bill, a part payment already made or an item without saved product details. The open checks are kept with your approval.</p>
+        <form class="business-form decision-form" data-business-form="verify-invoice" data-id="${esc(id)}" data-signature="${esc(report.signature)}">
+        <label>Approver name<input name="author" maxlength="80" required></label><label>Why it is safe to pay<input name="note" maxlength="500" required></label>${pinBox(file, 'Approver PIN')}
+        <input type="hidden" name="status" value="Approved"><input type="hidden" name="exception" value="yes">
+        <button class="button button-outline button-small">Approve with this reason</button></form></details>` : ''}
       ${report.reviews.length ? `<details class="record-revisions"><summary>Invoice decision history</summary><ul class="plain-list">
-        ${report.reviews.slice(-10).reverse().map(item => `<li>${esc(item.status)} · ${esc(item.author)} · ${esc(new Date(item.at).toLocaleString())}<p>${esc(item.note)}</p></li>`).join('')}</ul></details>` : ''}</div></section>
+        ${report.reviews.slice(-10).reverse().map(item => `<li>${esc(item.status)}${item.exceptions?.length ? ' with a reason' : ''} · ${esc(item.author)}${checked(item)} · ${esc(new Date(item.at).toLocaleString())}<p>${esc(item.note)}</p></li>`).join('')}</ul></details>` : ''}</div></section>
       ${missingReceipt.length ? `<section class="panel business-panel"><div class="panel-heading"><h2>Invoices awaiting receipt evidence</h2></div><div class="business-body">
         <ul class="plain-list">${missingReceipt.slice(0, 20).map(record => `<li>${ui.button(esc(record.label), 'open-verification', `data-record-id="${esc(record.id)}"`)}
           <span>${esc(record.fields.supplier)} · ${esc(record.fields.orderId)} · ${esc(record.fields.sku)}</span></li>`).join('')}</ul>${missingReceipt.length > 20 ? '<p class="muted-copy">Showing the first 20 invoices. Use the invoice selector to review the others.</p>' : ''}</div></section>` : ''}
@@ -137,5 +148,5 @@
           ${result.cleared.map(issue => `<li>Would clear · ${esc(issue.title)}</li>`).join('')}</ul>` : '<p>No order-level findings would change under these assumptions.</p>'}</div>` : ''}</div></section>`;
   }
 
-  globalThis.RelayVerification = Object.freeze({ render, quotePanel });
+  globalThis.RelayVerification = Object.freeze({ render, quotePanel, pinBox });
 })();

@@ -48,8 +48,9 @@
     const invoices = records.filter(record => record.type === 'invoice');
     const supplierRecord = invoices.find(record => gst.normalizeGstin(record.fields.supplierGstin) === fields.supplierGstin);
     const supplier = supplierRecord?.fields.supplier ?? '';
-    const key = value => String(value ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-    const match = invoices.find(record => key(record.fields.invoiceId) === key(fields.invoiceId) &&
+    const year = core.financialYear(fields.date);
+    const sameYear = value => !year || !core.financialYear(value) || core.financialYear(value) === year;
+    const match = invoices.find(record => core.docRef(record.fields.invoiceId) === core.docRef(fields.invoiceId) && sameYear(record.fields.date) &&
       (!record.fields.supplierGstin || gst.normalizeGstin(record.fields.supplierGstin) === fields.supplierGstin || (supplier && core.supplierKey(record.fields.supplier) === core.supplierKey(supplier))));
     const checks = [];
     const add = (state, text) => checks.push({ state, text });

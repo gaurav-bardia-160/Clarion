@@ -8,11 +8,35 @@
   const VERSION = 1;
   const LIMIT = 60 * 1024 * 1024;
   const plain = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-  const lists = ['records', 'events', 'reviewHistory', 'invoiceReviews', 'commitments', 'handovers', 'invoicePolicyHistory', 'invoiceManagerReviews', 'quoteApprovalHistory'];
+  const lists = ['approvers', 'removals', 'records', 'events', 'reviewHistory', 'invoiceReviews', 'commitments', 'handovers', 'invoicePolicyHistory', 'invoiceManagerReviews', 'quoteApprovalHistory'];
   const maps = ['decisions', 'actions', 'problemGuides', 'quoteApprovals', 'automation', 'historyArchive', 'invoicePolicy', 'invoicePolicyDraft'];
 
   function create(file, settings = {}, at = new Date().toISOString()) {
     return JSON.stringify({ format: FORMAT, version: VERSION, created: at, records: file.records.length, workspace: file, settings });
+  }
+
+  // Password protection. The whole backup is encrypted, so a lost password cannot be recovered.
+  const SEALED = 'clarion-backup-encrypted', ROUNDS = 310000;
+  const encode = bytes => { let text = ''; for (let at = 0; at < bytes.length; at += 32768) text += String.fromCharCode(...bytes.subarray(at, at + 32768)); return btoa(text); };
+  const decode = text => Uint8Array.from(atob(text), char => char.charCodeAt(0));
+  async function keyFor(password, salt) {
+    const { subtle } = globalThis.crypto;
+    const source = await subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+    return subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: ROUNDS }, source, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  }
+  async function seal(text, password) {
+    if (String(password ?? '').length < 8) throw new Error('Use a backup password of at least 8 characters.');
+    const salt = globalThis.crypto.getRandomValues(new Uint8Array(16)), iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+    const data = await globalThis.crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await keyFor(password, salt), new TextEncoder().encode(text));
+    return JSON.stringify({ format: SEALED, version: VERSION, salt: encode(salt), iv: encode(iv), data: encode(new Uint8Array(data)) });
+  }
+  const sealed = text => /^\uFEFF?\s*\{\s*"format"\s*:\s*"clarion-backup-encrypted"/.test(String(text).slice(0, 200));
+  async function unseal(text, password) {
+    let source, key;
+    try { source = JSON.parse(String(text).replace(/^\uFEFF/, '')); key = await keyFor(String(password ?? ''), decode(source.salt)); }
+    catch { throw new Error('This backup is damaged. Nothing was changed.'); }
+    try { return new TextDecoder().decode(await globalThis.crypto.subtle.decrypt({ name: 'AES-GCM', iv: decode(source.iv) }, key, decode(source.data))); }
+    catch { throw new Error('The password is wrong, or the backup is damaged. Nothing was changed.'); }
   }
 
   function checkRecord(record, place) {
@@ -52,6 +76,7 @@
     const source = { ...memory.blank(), ...data.workspace };
     for (const key of lists) if (source[key] !== undefined && (!Array.isArray(source[key]) || source[key].some(item => !plain(item)))) throw new Error(`This backup is damaged: ${key} is unreadable. Nothing was changed.`);
     for (const key of maps) if (source[key] !== undefined && source[key] !== null && !plain(source[key])) throw new Error(`This backup is damaged: ${key} is unreadable. Nothing was changed.`);
+    if ((source.approvers ?? []).some(entry => !globalThis.ClarionApprovers?.valid(entry))) throw new Error('This backup is damaged: approval PINs are unreadable. Nothing was changed.');
     const auto = source.automation ?? {};
     if (['inbox', 'runs', 'planReviews'].some(key => auto[key] !== undefined && (!Array.isArray(auto[key]) || auto[key].some(item => !plain(item)))) || (auto.fingerprints !== undefined && !plain(auto.fingerprints))) {
       throw new Error('This backup is damaged: automation is unreadable. Nothing was changed.');
@@ -61,7 +86,7 @@
     }
     if (!Number.isSafeInteger(source.version) || source.version < 0) throw new Error('This backup is damaged: its version is unreadable. Nothing was changed.');
     const workspace = memory.currentWorkspace(source);
-    if (workspace.records.length > 3000) throw new Error('This backup has more than 3,000 records and cannot be opened.');
+    if (workspace.records.length > core.RECORD_LIMIT) throw new Error(`This backup has more than ${core.RECORD_LIMIT.toLocaleString('en-IN')} records and cannot be opened.`);
     const ids = new Set();
     workspace.records.forEach((record, index) => {
       checkRecord(record, `record ${index + 1}`);
@@ -97,5 +122,5 @@
   // A higher version than either side makes open tabs reload and stops them saving over the restored records.
   const replace = (current, incoming) => ({ ...incoming, version: Math.max(current.version ?? 0, incoming.version ?? 0) + 1 });
 
-  globalThis.ClarionBackup = Object.freeze({ LIMIT, create, read, compare, replace });
+  globalThis.ClarionBackup = Object.freeze({ LIMIT, create, seal, sealed, unseal, read, compare, replace });
 })();

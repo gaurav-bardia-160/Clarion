@@ -12,6 +12,7 @@
   const verification = globalThis.RelayVerification;
   const commitments = globalThis.RelayCommitments;
   const backup = globalThis.ClarionBackup;
+  const approvers = globalThis.ClarionApprovers;
   const views = { 'my-work': 'My work', desk: 'Order desk', impact: 'Business impact', actions: 'Action queue', handover: 'Shift handover', guides: 'Problem guides',
     intake: 'Universal import', records: 'Business records', planning: 'Scenario planning', verification: 'Invoice verification',
     commitments: 'Commitments', suppliers: 'Supplier evidence', ...(globalThis.ClarionGrowth?.VIEWS ?? {}) };
@@ -37,7 +38,7 @@
   const data = () => (state.mode === 'example' ? state.sample : state.data) ?? memory.blank();
   const impact = file => core.assess(file.records, file.events, file.decisions, file.reviewHistory);
   const byId = (file, id) => file.records.find(record => record.id === id);
-  const recordIdentities = file => new Map(file.records.map(record => [record.identity ?? record.id, record]));
+  const recordIdentities = file => core.recordIndex(file.records);
   const summary = record => record?.label || 'Unlabelled record';
   const statusColor = status => ({ Documented: 'amber', Projected: 'blue', Possible: 'muted', Confirmed: 'green', Dismissed: 'muted', 'Action approved': 'green' })[status] ?? 'muted';
   const recordLink = (id, text) => `<a href="#records" class="business-link" data-business="record" data-record-id="${esc(id)}">${esc(text)}</a>`;
@@ -59,6 +60,7 @@
       state.data = await memory.load('work');
       if (host?.route() !== 'intake' && !state.busy && !state.editing && !document.querySelector('.business-form[data-dirty]')) refresh();
       host?.searchUpdated?.();
+      queueAutoBackup();
     } catch { /* The current view remains usable. */ }
   };
 
@@ -81,7 +83,7 @@
       let before;
       const apply = file => { before = file; return transform(file); };
       if (mode === 'example') state.sample = apply(state.sample);
-      else { state.data = await memory.write('work', apply); channel?.postMessage('updated'); void protectStorage(); }
+      else { state.data = await memory.write('work', apply); channel?.postMessage('updated'); void protectStorage(); queueAutoBackup(); }
       success?.(before, mode === 'example' ? state.sample : state.data);
       if (state.notice) announce(state.notice);
     } catch (error) {
@@ -205,7 +207,7 @@
 
   // Problems are worked out on the record as it would be saved, so a sheet that only adds HSN codes to saved invoices still imports.
   function importProblems(item, existing = recordIdentities(data())) {
-    const saved = existing.get(item.record.identity ?? item.record.id);
+    const saved = existing.get(item.record);
     const fields = saved ? { ...saved.fields, ...item.record.fields } : item.record.fields;
     const problems = core.problems(item.record.type, fields);
     return { blocked: core.blocksImport(item.record.type) && problems.length > 0, notes: [...problems, ...core.gaps(item.record.type, fields)] };
@@ -240,7 +242,7 @@
       ${doc.automationId ? `<p class="muted-copy">Automation review · ${esc(doc.reasons.join(' '))}</p>` : ''}
       ${result.notes.map(note => `<p class="muted-copy">${esc(note)}</p>`).join('')}${result.classification.certainty === 'Review classification' && !doc.input.forced ? `<p class="muted-copy">Also consider ${result.classification.alternatives.map(kind => esc(core.types[kind].name.toLowerCase())).join(' or ')}. Confirm the type and fields before including this import.</p>` : ''}
       ${result.candidates.map((item, row) => {
-        const saved = existing.get(item.record.identity ?? item.record.id);
+        const saved = existing.get(item.record);
         const { changes, formats } = saved ? globalThis.RelayRevisions.compare(saved, item.record) : { changes: [], formats: [] };
         const different = saved ? core.differentDocument(saved, item.record) : '';
         const { blocked, notes: problems } = importProblems(item, existing);
@@ -285,15 +287,83 @@
   function lastBackup() {
     try { const at = Date.parse(localStorage.getItem(backupKey) ?? ''); return Number.isFinite(at) ? at : null; } catch { return null; }
   }
-  function saveBackup(file, name = 'clarion-backup') {
+  function saveBackup(file, name = 'clarion-backup', text = '') {
     const now = new Date();
     const stamp = `${actions.today()}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
-    const url = URL.createObjectURL(new Blob([backup.create(file, globalThis.ClarionGrowth?.settings())], { type: 'application/json' }));
+    const url = URL.createObjectURL(new Blob([text || backup.create(file, globalThis.ClarionGrowth?.settings())], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = url; link.download = `${name}-${stamp}.json`;
     document.body.append(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
+  // Automatic copies go to a folder the person picks, one file per weekday, a few seconds after a change.
+  const autoKey = 'backup-folder';
+  const auto = { handle: null, permission: 'none', saved: '', error: '', loaded: false, timer: null };
+  const folderAccess = async (handle, ask = false) => {
+    const options = { mode: 'readwrite' };
+    const current = await handle.queryPermission(options);
+    return ask && current !== 'granted' ? handle.requestPermission(options) : current;
+  };
+  async function loadAutoBackup() {
+    if (auto.loaded) return;
+    auto.loaded = true;
+    try {
+      const stored = await memory.load(autoKey);
+      auto.handle = stored.handle ?? null; auto.saved = stored.saved ?? '';
+      if (auto.handle) auto.permission = await folderAccess(auto.handle);
+    } catch { auto.handle = null; }
+    if (host?.route() === 'records' && !document.querySelector('.business-form[data-dirty]')) refresh();
+  }
+  function queueAutoBackup(delay = 4000) {
+    clearTimeout(auto.timer);
+    auto.timer = setTimeout(() => { void writeAutoBackup(); }, delay);
+  }
+  async function writeAutoBackup() {
+    await loadAutoBackup();
+    if (!auto.handle || !state.data?.records.length) return;
+    try {
+      auto.permission = await folderAccess(auto.handle);
+      if (auto.permission !== 'granted') return;
+      const day = new Date().toLocaleDateString('en-GB', { weekday: 'long' }).toLowerCase();
+      const target = await (await auto.handle.getFileHandle(`clarion-auto-backup-${day}.json`, { create: true })).createWritable();
+      await target.write(backup.create(state.data, globalThis.ClarionGrowth?.settings()));
+      await target.close();
+      auto.saved = new Date().toISOString(); auto.error = '';
+      try { localStorage.setItem(backupKey, auto.saved); } catch { /* The time is also kept with the folder. */ }
+      await memory.write(autoKey, () => ({ handle: auto.handle, saved: auto.saved }));
+    } catch (error) { auto.error = `The automatic backup failed. ${error.message}`; }
+  }
+  function autoBackupPanel() {
+    void loadAutoBackup();
+    if (typeof globalThis.showDirectoryPicker !== 'function') return '<p class="muted-copy">Automatic backup needs Chrome or Edge.</p>';
+    if (!auto.handle) return `<p class="muted-copy">Clarion can keep a copy in a folder you choose, such as a synced or USB folder, after every change.</p><div class="page-actions">${button('Choose automatic backup folder', 'auto-backup-pick')}</div>`;
+    return `${auto.error ? info(auto.error, 'warn') : ''}${auto.permission === 'granted' ? `<p class="muted-copy">Automatic backup is on: folder <span data-as-typed>${esc(auto.handle.name)}</span>${auto.saved ? `, last saved ${esc(new Date(auto.saved).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }))}` : ''}. These files are not encrypted.</p>`
+      : info('Automatic backup is paused because the browser needs your permission again.', 'warn')}
+      <div class="page-actions">${auto.permission === 'granted' ? '' : button('Resume automatic backup', 'auto-backup-resume', '', true)}${button('Turn off automatic backup', 'auto-backup-off')}</div>`;
+  }
+
+  function archivePanel(file) {
+    const plan = state.archive?.version === file.version ? state.archive : null;
+    const used = Math.round(file.records.length / core.RECORD_LIMIT * 100);
+    return `<section class="panel business-panel" aria-labelledby="archive-title"><div class="panel-heading"><h2 id="archive-title">Space and archive</h2></div><div class="business-body">
+      <p class="${used >= 80 ? 'business-notice warn' : 'muted-copy'}">${file.records.length.toLocaleString('en-IN')} of ${core.RECORD_LIMIT.toLocaleString('en-IN')} records used.</p>
+      <form class="business-form record-search" data-business-form="archive-preview"><label>Archive finished records dated before<input name="before" type="date" required value="${esc(plan?.before ?? '')}"></label><label class="check-label"><input name="includeOpen" type="checkbox" value="yes" ${plan?.includeOpen ? 'checked' : ''}> Include records with open problems</label><button class="button button-outline button-small">Check what can be archived</button></form>
+      <p class="muted-copy">Orders, quotes, bills, deliveries and payments move out together. Anything linked to a newer record stays.</p>
+      ${plan ? plan.ids.length ? `<div class="import-impact"><strong>Archive ${plan.ids.length} records?</strong><span>A backup with everything is downloaded first. Archived bills are no longer checked for repeats, so keep at least a year.</span>
+        <div class="page-actions">${button('Download backup and archive', 'archive-confirm', '', true)}${button('Cancel', 'archive-cancel')}</div></div>` : info('No finished records are older than this date.') : ''}</div></section>`;
+  }
+
+  function pinPanel(file) {
+    const people = approvers.list(file);
+    return `<section class="panel business-panel" aria-labelledby="pins-title"><div class="panel-heading"><h2 id="pins-title">Approval PINs</h2></div><div class="business-body">
+      <p class="muted-copy">${people.length ? 'Approvals need a name from this list and that person’s PIN.' : 'Optional. Add a PIN for each person who approves, so nobody can approve under another name.'} PINs do not lock the computer or hide records. If every PIN is forgotten, restore a backup made before they were set.</p>
+      ${people.length ? `<ul class="plain-list">${people.map(item => `<li data-as-typed>${esc(item.name)}</li>`).join('')}</ul>` : ''}
+      <form class="business-form edit-form" data-business-form="approver-save"><div class="record-fields"><label>Person who approves<input name="person" maxlength="80" required></label>
+        <label>New PIN, 4 to 12 digits<input name="newPin" type="password" inputmode="numeric" autocomplete="new-password" minlength="4" maxlength="12" pattern="[0-9]{4,12}"></label>
+        ${people.length ? '<label>Confirmed by<input name="author" maxlength="80" required></label><label>PIN of the person confirming<input name="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="12" required></label>' : ''}</div>
+        <div class="page-actions"><button class="button button-outline button-small" name="method" value="save">Save PIN</button>${people.length ? '<button class="button button-outline button-small" name="method" value="remove">Remove person</button>' : ''}</div></form></div></section>`;
+  }
+
   function backupPanel(file) {
     if (state.mode === 'example') return '';
     const last = lastBackup(), days = last === null ? null : Math.floor((Date.now() - last) / 864e5);
@@ -305,12 +375,17 @@
       <div class="page-actions">${button('Save a backup', 'backup-save', file.records.length ? '' : 'disabled', true)}
         <label class="button button-outline button-small file-button" for="backup-file">Restore from a backup<input id="backup-file" type="file" accept=".json,application/json" class="sr-only"></label></div>
       <p class="muted-copy">The file is not encrypted. Anyone who opens it can read your records.</p>
+      <details class="record-revisions" ${state.sealedBackup ? 'open' : ''}><summary>${state.sealedBackup ? 'This backup has a password' : 'Save with a password'}</summary>
+      ${state.sealedBackup ? `<form class="business-form record-search" data-business-form="backup-unlock"><label>Password for this backup<input name="password" type="password" autocomplete="off" required></label><button class="button button-dark button-small">Open backup</button></form>`
+        : `<form class="business-form record-search" data-business-form="backup-sealed"><label>Backup password, 8 or more characters<input name="password" type="password" autocomplete="new-password" minlength="8" required></label><button class="button button-outline button-small" ${file.records.length ? '' : 'disabled'}>Save encrypted backup</button></form><p class="muted-copy">Keep the password safe. Nobody can open the file without it.</p>`}</details>
+      <h3 class="record-subheading">Automatic backup</h3>${autoBackupPanel()}
       ${plan ? `<div class="import-impact"><strong>Replace your records with this backup?</strong>
         <span>${esc(pending.name)}${pending.created ? `, saved ${esc(new Date(pending.created).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }))}` : ''}</span>
         <ul class="plain-list"><li>${plan.now} records now, ${plan.backup} in the backup</li><li>${plan.added} added, ${plan.changed} changed, ${plan.removed.length} removed</li>
         ${plan.removed.length ? `<li>Removed: <span data-as-typed>${esc(plan.removed.slice(0, 6).join(', '))}${plan.removed.length > 6 ? ` and ${plan.removed.length - 6} more` : ''}</span></li>` : ''}</ul>
         ${file.records.length ? '<p class="muted-copy">A copy of your current records is downloaded first.</p>' : ''}
-        <div class="page-actions">${button('Replace my records', 'backup-restore', '', true)}${button('Cancel', 'backup-cancel')}</div></div>` : ''}</div></section>`;
+        <div class="page-actions">${button('Replace my records', 'backup-restore', '', true)}${button('Cancel', 'backup-cancel')}</div></div>` : ''}</div></section>
+      ${archivePanel(file)}${pinPanel(file)}`;
   }
 
   function recordDetail(file, record, result) {
@@ -320,10 +395,12 @@
     const checked = record && kind !== 'receipt' && (!['invoice', 'payment', 'quote'].includes(kind) || core.currencyOf(record.fields) === 'INR');
     const supplier = core.supplierKey(record?.fields.supplier);
     const transactions = supplier ? file.records.filter(item => core.supplierKey(item.fields.supplier) === supplier) : [];
-    return `<section class="panel business-panel" id="business-record-detail" tabindex="-1"><div class="panel-heading"><h2>${record ? `${esc(core.types[kind].name)} · ${esc(summary(record))}` : 'New business record'}</h2><div>${record?.type === 'order' ? button('Open in order desk', 'open-desk', `data-record-id="${esc(record.id)}"`) : ''}${record?.type === 'invoice' ? button('Verify invoice', 'open-verification', `data-record-id="${esc(record.id)}"`) : ''}${checked ? button('Open tool', 'run-legacy', `data-record-id="${esc(record.id)}"`) : ''}${record && !state.editing ? button('Edit record', 'edit-record') : ''}${button('Close', 'close-record')}</div></div><div class="business-body">
+    return `<section class="panel business-panel" id="business-record-detail" tabindex="-1"><div class="panel-heading"><h2>${record ? `${esc(core.types[kind].name)} · ${esc(summary(record))}` : 'New business record'}</h2><div>${record?.type === 'order' ? button('Open in order desk', 'open-desk', `data-record-id="${esc(record.id)}"`) : ''}${record?.type === 'invoice' ? button('Verify invoice', 'open-verification', `data-record-id="${esc(record.id)}"`) : ''}${checked ? button('Open tool', 'run-legacy', `data-record-id="${esc(record.id)}"`) : ''}${record && !state.editing ? button('Edit record', 'edit-record') + button('Delete record', 'delete-record') : ''}${button('Close', 'close-record')}</div></div><div class="business-body">
+      ${record && state.deleting === record.id ? `<div class="import-impact"><strong>Delete ${esc(summary(record))}?</strong><span>This also removes its history and cannot be undone. Linked records stay.</span>
+        <div class="page-actions">${button('Delete permanently', 'delete-confirm', `data-record-id="${esc(record.id)}" data-revision="${record.revision ?? 0}"`)}${button('Keep it', 'delete-cancel')}</div></div>` : ''}
       ${state.editing ? `<form class="business-form edit-form" data-business-form="record-edit" data-record-id="${esc(record?.id)}" data-record-revision="${esc(record?.revision)}" data-record-kind="${esc(kind)}">
         ${record ? '' : `<div class="business-field"><label for="new-record-type">Record type</label><select id="new-record-type">${typeOptions(kind)}</select></div>`}<div class="record-fields">${editFields(kind, record?.fields ?? {})}</div><button class="button button-dark button-small">Save and check impact</button></form>` : `<dl class="field-readout">${Object.entries(record.fields).map(([key, value]) => `<div><dt>${esc(core.fieldLabels[key])}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>`}
-      ${record?.type === 'spec' && (record.approved ? `<p>${badge('Approved baseline', 'green')}</p>` : `<form class="business-form decision-form" data-business-form="approve-spec" data-record-id="${esc(record.id)}" data-record-revision="${esc(record.revision)}"><p class="muted-copy">Approve this revision to use it as the comparison baseline. Existing approvals remain active until then.</p><label>Reviewer<input name="author" maxlength="80" required></label><label>Approval note<input name="note" maxlength="500" required></label><button class="button button-outline button-small">Approve specification</button></form>`)}
+      ${record?.type === 'spec' && (record.approved ? `<p>${badge('Approved baseline', 'green')}</p>` : `<form class="business-form decision-form" data-business-form="approve-spec" data-record-id="${esc(record.id)}" data-record-revision="${esc(record.revision)}"><p class="muted-copy">Approve this revision to use it as the comparison baseline. Existing approvals remain active until then.</p><label>Reviewer<input name="author" maxlength="80" required></label><label>Approval note<input name="note" maxlength="500" required></label>${verification.pinBox(file, 'Specification reviewer PIN')}<button class="button button-outline button-small">Approve specification</button></form>`)}
       ${record?.type === 'quote' && !state.editing ? verification.quotePanel(file, record, ui) : ''}
       ${transactions.length ? `<h3 class="record-subheading">Supplier history</h3><p class="muted-copy">${transactions.filter(item => item.type === 'quote').length} quotes · ${transactions.filter(item => item.type === 'invoice').length} invoices · ${transactions.filter(item => item.type === 'payment').length} payment records</p>
         ${button('Review supplier evidence', 'open-supplier', `data-supplier="${esc(supplier)}"`)}` : ''}
@@ -630,7 +707,7 @@
       case 'open-commitment':
         state.commitmentOpen = element.dataset.commitmentId; state.notice = ''; state.error = ''; host.navigate('commitments');
         focusCard('commitment', state.commitmentOpen, 'commitments'); break;
-      case 'record': state.selected = element.dataset.recordId; state.editing = false; state.notice = ''; host.navigate('records'); setTimeout(focusDetail, 80); break;
+      case 'record': state.selected = element.dataset.recordId; state.editing = false; state.deleting = ''; state.notice = ''; host.navigate('records'); setTimeout(focusDetail, 80); break;
       case 'reload-record': void reloadRecord(); break;
       case 'open-desk': state.deskOrder = element.dataset.recordId; host.navigate('desk'); break;
       case 'open-verification': state.verificationId = element.dataset.recordId; state.notice = ''; state.error = ''; host.navigate('verification'); break;
@@ -673,7 +750,8 @@
         Object.assign(state, { deskOrder: orderId, receiptOrder: orderId, receiptInvoice: invoiceId, notice: '', error: '',
           receiptDraft: { order: orderId, supplier: invoice.fields.supplier } });
         host.navigate('desk');
-        setTimeout(() => { if (host.route() === 'desk') document.querySelector('.delivery-form input')?.focus(); }, 60);
+        // Leaves the cursor alone when the person has already started filling the form.
+        setTimeout(() => { const form = document.querySelector('.delivery-form'); if (host.route() === 'desk' && form && !form.contains(document.activeElement)) form.querySelector('input')?.focus(); }, 60);
         break;
       }
       case 'receipt-cancel': {
@@ -779,8 +857,7 @@
         commit(current => {
           const existing = recordIdentities(current);
           for (const record of duplicateRows.values()) {
-            const key = record.identity ?? record.id;
-            const earlier = snapshot?.get(key), latest = existing.get(key);
+            const earlier = snapshot?.get(record), latest = existing.get(record);
             if (latest?.id !== earlier?.id || latest?.revision !== earlier?.revision) {
               const error = new Error(`The saved version of ${record.label} changed. Review the updated import preview before saving.`);
               error.name = 'StaleImportError';
@@ -801,6 +878,29 @@
         saveBackup(file);
         try { localStorage.setItem(backupKey, new Date().toISOString()); } catch { /* The reminder stays visible. */ }
         state.error = ''; state.notice = `Backup of ${file.records.length} records downloaded.`; refresh(); announce(state.notice); break;
+      case 'delete-record': state.deleting = state.selected; refresh(); focusDetail(); break;
+      case 'delete-cancel': state.deleting = ''; refresh(); focusDetail(); break;
+      case 'delete-confirm': {
+        const { recordId, revision } = element.dataset;
+        const label = summary(byId(file, recordId));
+        commit(current => { requireRecordVersion(current, recordId, revision); return memory.remove(current, [recordId]); },
+          () => { Object.assign(state, { deleting: '', selected: '', notice: `${label} deleted.` }); });
+        break;
+      }
+      case 'archive-cancel': state.archive = null; refresh(); break;
+      case 'archive-confirm': {
+        const plan = state.archive;
+        if (!plan || plan.version !== file.version || state.mode !== 'work') { state.error = 'Records changed. Check what can be archived again.'; state.archive = null; refresh(); break; }
+        saveBackup(file, 'clarion-archive');
+        commit(current => {
+          if (current.version !== plan.version) throw new Error('Records changed. Check what can be archived again.');
+          return memory.remove(current, plan.ids, { type: 'Archived' });
+        }, () => { Object.assign(state, { archive: null, selected: '', notice: `${plan.ids.length} records archived. Keep the downloaded file. To look at them later, save a backup of your current records first, then restore that file.` }); });
+        break;
+      }
+      case 'auto-backup-pick': void setAutoBackup('pick'); break;
+      case 'auto-backup-resume': void setAutoBackup('resume'); break;
+      case 'auto-backup-off': void setAutoBackup('off'); break;
       case 'backup-cancel': state.restore = null; refresh(); break;
       case 'backup-restore': {
         const pending = state.restore;
@@ -824,12 +924,35 @@
     }
   }
 
-  async function openBackup(file) {
+  async function setAutoBackup(step) {
+    state.error = ''; state.notice = '';
+    try {
+      if (step === 'pick') {
+        const handle = await globalThis.showDirectoryPicker({ id: 'clarion-backup', mode: 'readwrite' });
+        Object.assign(auto, { handle, saved: '', error: '', permission: await folderAccess(handle, true) });
+      } else if (step === 'resume') auto.permission = await folderAccess(auto.handle, true);
+      else Object.assign(auto, { handle: null, saved: '', error: '', permission: 'none' });
+      await memory.write(autoKey, () => ({ handle: auto.handle, saved: auto.saved }));
+      if (auto.handle) await writeAutoBackup();
+      state.notice = !auto.handle ? 'Automatic backup turned off.' : auto.permission === 'granted' ? 'Automatic backup is on.' : 'The folder was not allowed, so automatic backup is paused.';
+    } catch (error) { if (error.name !== 'AbortError') state.error = error.message; }
+    refresh();
+    if (state.error || state.notice) announce(state.error || state.notice);
+  }
+
+  async function openBackup(file, password) {
     if (!file) return;
     state.error = ''; state.notice = ''; state.restore = null;
     try {
-      if (file.size > backup.LIMIT) throw new Error('This file is too large to be a Clarion backup.');
-      const opened = backup.read(await file.text());
+      if (file.size > backup.LIMIT * 2) throw new Error('This file is too large to be a Clarion backup.');
+      let text = await file.text();
+      if (backup.sealed(text)) {
+        state.sealedBackup = file;
+        if (password === undefined) { refresh(); document.querySelector('[data-business-form="backup-unlock"] input')?.focus(); return; }
+        text = await backup.unseal(text, password);
+      }
+      state.sealedBackup = null;
+      const opened = backup.read(text);
       state.restore = { ...opened, name: file.name, basis: data().version };
     } catch (error) { state.error = error.message; }
     refresh();
@@ -891,15 +1014,60 @@
     }
   }
 
+  // These save an approval, so they need the approver's PIN once PINs are in use.
+  const guarded = new Set(['approve-quote', 'verify-invoice', 'manager-review', 'draft-invoice-policy', 'publish-invoice-policy', 'approve-spec', 'approver-save']);
   function submit(form, submitter) {
+    if (state.busy || state.checkingPin) return;
+    if (!guarded.has(form.dataset.businessForm) || !approvers.list(data()).length) { perform(form, submitter); return; }
+    state.checkingPin = true;
+    form.querySelector('.save-error')?.remove();
+    approvers.verify(data(), form.elements.author.value, form.elements.pin?.value ?? '').then(() => { state.checkingPin = false; perform(form, submitter, true); }, error => {
+      state.checkingPin = false;
+      form.insertAdjacentHTML('afterbegin', `<p class="business-notice warn save-error" role="alert">${esc(error.message)}</p>`);
+      const box = form.elements.pin;
+      if (box) { box.value = ''; box.focus(); }
+    });
+  }
+
+  async function saveApprover(values, method) {
+    try {
+      if (method === 'remove' && !approvers.find(data(), values.person)) throw new Error('This person has no PIN.');
+      const basis = data().version;
+      const entry = method === 'remove' ? null : await approvers.prepare(values.person, values.newPin);
+      commit(current => {
+        if (current.version !== basis) throw new Error('Records changed while the PIN was being saved. Try again.');
+        return entry ? approvers.save(current, entry) : approvers.remove(current, values.person);
+      }, () => { state.notice = entry ? `PIN saved for ${entry.name}.` : 'Person removed.'; });
+    } catch (error) { state.error = error.message; refresh(); announce(error.message); }
+  }
+
+  async function saveSealed(file, password) {
+    try {
+      const text = await backup.seal(backup.create(file, globalThis.ClarionGrowth?.settings()), password);
+      saveBackup(file, 'clarion-backup-encrypted', text);
+      try { localStorage.setItem(backupKey, new Date().toISOString()); } catch { /* The reminder stays visible. */ }
+      state.notice = `Encrypted backup of ${file.records.length} records downloaded.`;
+    } catch (error) { state.error = error.message; }
+    refresh(); announce(state.error || state.notice);
+  }
+
+  function perform(form, submitter, pinChecked = false) {
     if (state.busy) return;
     const formData = submitter ? new FormData(form, submitter) : new FormData(form);
     const values = Object.fromEntries(formData);
+    delete values.pinChecked;
+    if (pinChecked) values.pinChecked = true;
     const file = data();
     const action = form.dataset.businessForm;
     state.error = ''; state.notice = '';
     if (action.startsWith('g-')) { globalThis.ClarionGrowth?.submit(form, submitter, growthContext()); return; }
     switch (action) {
+      case 'approver-save': void saveApprover(values, values.method); break;
+      case 'backup-sealed': void saveSealed(file, values.password); break;
+      case 'backup-unlock': void openBackup(state.sealedBackup, values.password); break;
+      case 'archive-preview':
+        try { state.archive = { before: values.before, includeOpen: values.includeOpen === 'yes', ids: memory.archivable(file, values.before, { includeOpen: values.includeOpen === 'yes' }), version: file.version }; } catch (error) { state.error = error.message; }
+        refresh(); break;
       case 'commitment-source': void readCommitmentSource(values, values.method); break;
       case 'commitment-save':
         state.commitmentDraft = values;
@@ -961,7 +1129,7 @@
           const order = byId(current, orderId);
           if (order?.type !== 'order' || order.revision !== Number(revision)) throw new Error('The order line changed. Check its details before recording the delivery.');
           const receipt = core.makeRecord('receipt', { ...values, orderId: order.fields.orderId, sku: order.fields.sku }, 'Order desk');
-          if (current.records.some(record => (record.identity ?? record.id) === receipt.identity)) throw new Error('This receipt reference is already saved for the supplier and item. Open the saved receipt to review or correct it.');
+          if (recordIdentities(current).get(receipt)) throw new Error('This receipt reference is already saved for the supplier and item. Open the saved receipt to review or correct it.');
           return memory.save(current, [receipt]);
         }, () => {
           Object.assign(state, { receiptDraft: null, receiptOrder: '', receiptInvoice: '', notice: 'Goods receipt saved. Invoice and order checks updated.' });
@@ -1006,7 +1174,7 @@
         if (recordId) record.id = recordId;
         commit(current => {
           if (recordId) requireRecordVersion(current, recordId, recordRevision);
-          else if (current.records.some(item => (item.identity ?? item.id) === record.identity)) {
+          else if (recordIdentities(current).get(record)) {
             throw new Error('This reference is already saved. Edit that record to save a revision.');
           }
           return memory.save(current, [record], { replace: true });

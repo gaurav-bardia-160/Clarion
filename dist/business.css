@@ -314,3 +314,5 @@ td .badge { white-space: nowrap; }
 .tab-intro { margin: 0 0 1rem; color: var(--graphite); font-size: .875rem; max-width: 70ch; }
 .section-title { margin: 1.75rem 0 .75rem; font-size: 1.125rem; font-weight: 600; letter-spacing: -.01em; }
 #supplier-scorecard { margin-bottom: 1.25rem; }
+.business-form label.check-label { display: flex; align-items: center; gap: .5rem; }
+.business-form label.check-label input { width: auto; min-height: 0; flex: none; }

@@ -265,7 +265,7 @@
         <p class="muted-copy">Download GSTR-2B from the GST portal (Returns, GSTR-2B, Download as JSON). The file stays on this computer.${b2b ? ` Loaded: ${esc(b2b.name ?? 'GSTR-2B')}, ${b2b.rows.length} invoices.` : ''}</p>`;
     const matchRows = result ? result.results.map(item => [esc(item.record.label), esc(item.record.fields.supplier ?? ''), num(esc, fmt(item.booksTax)), item.row ? num(esc, fmt(item.portalTax)) : 'Not filed',
       statusBadge[item.status], item.diffs.length ? esc(item.diffs.join(' ')) : item.status === 'missing' ? 'Ask the supplier to file it in GSTR-1.' : '']) : [];
-    const extraRows = result ? result.extra.map(item => [esc(item.row.invoiceNo), esc(item.row.tradeName || ''), `<span class="mono">${esc(item.row.gstin)}</span>`, esc(day(item.row.date)), num(esc, fmt(item.portalTax))]) : [];
+    const extraRows = result ? result.extra.map(item => [esc(item.row.invoiceNo), esc(item.row.tradeName || ''), `<span class="mono">${esc(item.row.gstin)}</span>`, esc(day(item.row.date)), `${num(esc, fmt(item.portalTax))}${item.row.itcAvailable === false ? ' Not available' : item.row.reverseCharge ? ' Reverse charge' : ''}`]) : [];
     const checks = invoices.map(record => {
       const check = gst.invoiceChecks(record, profile);
       const warnings = check.checks.filter(item => item.state === 'warn');
@@ -347,7 +347,7 @@
     const head = '<p class="tab-intro">Send purchase invoices to Tally Prime as vouchers, or download a purchase register for your accountant.</p>';
     const ledgers = ledgersOf(ctx), profile = profileOf(ctx);
     const invoices = file.records.filter(record => record.type === 'invoice');
-    const fields = [['company', 'Company in Tally'], ['purchase', 'Purchase ledger'], ['cgst', 'Input CGST ledger'], ['sgst', 'Input SGST ledger'], ['igst', 'Input IGST ledger'], ['roundOff', 'Round off ledger']];
+    const fields = [['company', 'Company in Tally'], ['purchase', 'Purchase ledger'], ['cgst', 'Input CGST ledger'], ['sgst', 'Input SGST ledger'], ['igst', 'Input IGST ledger'], ['cess', 'Input cess ledger'], ['tcs', 'TCS ledger'], ['roundOff', 'Round off ledger']];
     const settings = `<form class="business-form ledger-form" data-business-form="g-ledgers">${fields.map(([key, label]) => `<label for="g-ledger-${key}">${esc(label)}<input id="g-ledger-${key}" name="${key}" value="${esc(ledgers[key] ?? '')}" maxlength="120" ${example(ctx) ? 'disabled' : ''}></label>`).join('')}
       ${example(ctx) ? '' : '<button class="button button-dark button-small" type="submit">Save ledger names</button>'}</form>`;
     if (!invoices.length) return `${head}<section class="panel business-panel"><div class="panel-heading"><h2>Ledger names</h2></div><div class="business-body">${settings}</div></section>${empty(ui, 'No purchase invoices yet', 'Import invoices to export them to Tally.')}`;
@@ -356,10 +356,10 @@
       const status = reviewStatus(file, invoice);
       const { lines, problems } = tally.voucherLines(invoice, ledgers, profile);
       const ready = !problems.length;
-      const tax = lines.filter(line => !line.party && line.ledger !== (ledgers.purchase || 'Purchase Accounts') && line.ledger !== (ledgers.roundOff || 'Round Off')).reduce((total, line) => total - line.amount, 0);
+      const tax = lines.filter(line => !line.party && line.ledger !== (ledgers.purchase || 'Purchase Accounts') && line.ledger !== (ledgers.roundOff || 'Round Off') && line.ledger !== (ledgers.tcs || tally.DEFAULT_LEDGERS.tcs)).reduce((total, line) => total - line.amount, 0);
       return `<tr><td><input type="checkbox" name="invoice" value="${esc(invoice.id)}" id="tally-${esc(invoice.id)}" ${ready && status === 'Approved' ? 'checked' : ''} ${ready ? '' : 'disabled'} aria-label="Export ${esc(invoice.label)}"></td>
         <th scope="row"><label for="tally-${esc(invoice.id)}">${esc(invoice.label)}</label></th><td>${esc(invoice.fields.supplier ?? '')}</td><td>${esc(day(invoice.fields.date))}</td>
-        <td>${ready ? num(esc, fmt(-lines.find(line => line.ledger === (ledgers.purchase || 'Purchase Accounts')).amount)) : 'Not set'}</td><td>${ready ? num(esc, fmt(tax)) : 'Not set'}</td><td>${invoice.fields.total ? num(esc, fmt(core.amount(invoice.fields.total))) : 'Not set'}</td>
+        <td>${ready ? num(esc, fmt(-lines.find(line => line.ledger === (ledgers.purchase || 'Purchase Accounts')).amount)) : 'Not set'}</td><td>${ready ? num(esc, fmt(tax)) : 'Not set'}</td><td>${invoice.fields.total ? num(esc, core.money(core.amount(invoice.fields.total), core.currencyOf(invoice.fields))) : 'Not set'}</td>
         <td>${badge(status, tone[status])}</td><td>${ready ? `<small>${esc(lines.filter(line => !line.party).map(line => line.ledger).join(', '))}</small>` : `<small class="problem">${esc(problems.join(' '))}</small>`}</td></tr>`;
     }).join('');
     return `${head}${view.tallyNotice ? ui.info(view.tallyNotice) : ''}
@@ -394,7 +394,8 @@
     if (plan) steps.push(`Split ${plan.order.label} between ${plan.best.allocations.map(row => `${row.quote.fields.supplier} (${row.units})`).join(' and ')} to save ${fmt(plan.cents)}.`);
     const missing = result?.results.filter(item => item.status === 'missing' && item.booksTax > 0).sort((a, b) => b.booksTax - a.booksTax)[0];
     if (missing) steps.push(`Ask ${missing.record.fields.supplier} to file ${missing.record.label} in GSTR-1. ${fmt(missing.booksTax)} of input tax credit depends on it.`);
-    if (result?.extra.length) steps.push(`Record ${result.extra.map(item => item.row.invoiceNo).join(', ')} from GSTR-2B to claim ${fmt(result.extra.reduce((total, item) => total + item.portalTax, 0))} of credit.`);
+    const claimable = (result?.extra ?? []).filter(item => item.row.itcAvailable !== false && !item.row.reverseCharge);
+    if (claimable.length) steps.push(`Record ${claimable.map(item => item.row.invoiceNo).join(', ')} from GSTR-2B to claim ${fmt(claimable.reduce((total, item) => total + item.portalTax, 0))} of credit.`);
     const late = [...globalThis.RelaySuppliers.build(file).values()].flatMap(profile => (profile.deliveries ?? []).filter(item => /^past due/i.test(item.status)).map(item => ({ profile, item })))[0];
     if (late) steps.push(`Chase ${late.profile.name} for ${late.item.order.fields.orderId} ${late.item.order.fields.sku}, promised for ${day(late.item.planned)}.`);
     if (card.concentration) steps.push(`Find a second supplier for ${card.concentration.name}'s items. It takes ${Math.round(card.concentration.share * 100)}% of purchase spend.`);
@@ -525,7 +526,8 @@
         if (values.mode === 'merge' && r.comparison) {
           const existing = r.comparison.record;
           const record = core.makeRecord('invoice', { ...existing.fields, irn: f.irn, supplierGstin: existing.fields.supplierGstin || f.supplierGstin, buyerGstin: existing.fields.buyerGstin || f.buyerGstin, hsn: existing.fields.hsn || f.hsn }, existing.source || 'E-invoice QR');
-          ctx.commit(current => ctx.memory.save(current, [record]), () => { view.notice = `IRN added to ${existing.label}.`; view.inspection = einvoice.inspect({ data: r.data, raw: r.raw, signed: r.signed, issuer: r.issuer }, ctx.data().records, profileOf(ctx)); });
+          record.id = existing.id;
+          ctx.commit(current => ctx.memory.save(current, [record], { replace: true }), () => { view.notice = `IRN added to ${existing.label}.`; view.inspection = einvoice.inspect({ data: r.data, raw: r.raw, signed: r.signed, issuer: r.issuer }, ctx.data().records, profileOf(ctx)); });
           return true;
         }
         const supplier = String(values.supplier ?? '').trim().slice(0, 150);
@@ -538,7 +540,7 @@
         view.einvoiceError = '';
         const record = core.makeRecord('invoice', { ...f, ...extra, supplier }, 'E-invoice QR');
         ctx.commit(current => {
-          if (current.records.some(item => (item.identity ?? item.id) === record.identity)) throw new Error('This invoice is already saved.');
+          if (core.recordIndex(current.records).get(record)) throw new Error('This invoice is already saved.');
           return ctx.memory.save(current, [record]);
         }, () => { view.notice = `Invoice ${f.invoiceId} saved for ${supplier}.`; view.inspection = einvoice.inspect({ data: r.data, raw: r.raw, signed: r.signed, issuer: r.issuer }, ctx.data().records, profileOf(ctx)); });
         return true;

@@ -10,6 +10,7 @@
   const quantity = value => (core.integer(value) ?? 0) > 0;
   const present = value => typeof value === 'string' && value.trim().length > 0;
   const comparableAmount = value => (core.amount(value) ?? -1) >= 0;
+  const comparablePrice = value => (core.unitAmount(value) ?? -1) >= 0;
   const clearLeadTime = value => {
     const days = String(value ?? '').match(/^(\d+)\s*(?:(?:business|working|calendar)\s+days?|days?)?$/i)?.[1];
     return days !== undefined && Number(days) <= 3660;
@@ -28,13 +29,13 @@
       case 'order':
         invalid(!core.ref(fields.orderId) || !core.ref(fields.sku) || !present(fields.customer) || !quantity(fields.quantity), 'A purchase order, customer, SKU, and positive quantity are needed.');
         invalid(core.date(fields.due) === null, 'A valid needed-by date is needed.');
-        invalid(present(fields.unitPrice) && (!comparableAmount(fields.unitPrice) || !validCurrency(fields)), 'Check the order price and currency.');
+        invalid(present(fields.unitPrice) && (!comparablePrice(fields.unitPrice) || !validCurrency(fields)), 'Check the order price and currency.');
         invalid(present(fields.status) && !['new', 'open', 'pending', 'confirmed', 'draft', 'received'].includes(core.normalize(fields.status)), 'Review this order status before saving.');
         break;
       case 'quote':
         invalid(!core.ref(fields.quoteId) || !core.supplierKey(fields.supplier) || !core.ref(fields.orderId) || !core.ref(fields.sku), 'A quote number, supplier, purchase order, and SKU are needed.');
         invalid(core.integer(fields.available) === null, 'A whole available quantity is needed.');
-        invalid(!comparableAmount(fields.unitPrice) || !comparableAmount(fields.fees) || !validCurrency(fields), 'Verify the quote price, fees, and explicit currency.');
+        invalid(!comparablePrice(fields.unitPrice) || !comparableAmount(fields.fees) || !validCurrency(fields), 'Verify the quote price, fees, and explicit currency.');
         invalid(core.date(fields.date) === null || !clearLeadTime(fields.leadDays), 'A quote date and a clear lead time are needed.');
         invalid(present(fields.minQuantity) && (!quantity(fields.minQuantity) || core.integer(fields.minQuantity) > core.integer(fields.available)), 'Check the minimum order quantity against the quoted stock.');
         invalid(present(fields.validThrough) && (core.date(fields.validThrough) === null || core.date(fields.validThrough) < core.date(fields.date)), 'Verify the quote validity date.');
@@ -80,7 +81,8 @@
 
   function route(analyses, existingRecords, { autoSave = false } = {}) {
     const enabled = autoSave === true;
-    const current = new Map();
+    const current = core.recordIndex(existingRecords);
+    const ids = new Map(existingRecords.map(record => [record.id, record]));
     const currentLines = new Set();
     const unidentified = new Set();
     const looseRef = (record, field) => {
@@ -88,8 +90,6 @@
       return value ? `${record.type}:${field}:${value}` : '';
     };
     for (const record of existingRecords) {
-      current.set(record.id, record);
-      current.set(record.identity ?? record.id, record);
       const group = lineGroup(record);
       if (group) currentLines.add(group);
       if (['listing', 'packaging'].includes(record.type) && !core.ref(record.fields.sku)) {
@@ -110,7 +110,7 @@
         if (!record?.fields || !core.types[record.type]) { batch.reasons.push('A row in this file could not be read.'); continue; }
         const reasons = [...batch.reasons];
         const fieldsMissing = candidate.missing ?? core.missing(record.type, record.fields);
-        const existing = current.get(record.identity ?? record.id) ?? current.get(record.id);
+        const existing = current.get(record) ?? ids.get(record.id);
         const group = lineGroup(record);
         if (existing && !fieldsMissing.length && !reasons.length && sameFields(existing.fields, record.fields)) {
           batch.unchanged += 1;
@@ -161,7 +161,7 @@
     }
     const identicalCopies = new Set(ready.flatMap(row => row.duplicates));
     const automatic = ready.filter(row => !identicalCopies.has(row));
-    const full = existingRecords.length + automatic.length > 3000;
+    const full = existingRecords.length + automatic.length > core.RECORD_LIMIT;
     const save = [];
     for (const batch of batches) {
       const rows = [];

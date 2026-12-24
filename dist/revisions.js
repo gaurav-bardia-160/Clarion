@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const core = globalThis.RelayImpact;
-  const money = new Set(['amount', 'total', 'subtotal', 'tax', 'unitPrice', 'fees']);
+  const money = new Set(['amount', 'total', 'subtotal', 'tax', 'cess', 'tcs', 'unitPrice', 'fees']);
   const dates = new Set(['date', 'due', 'validThrough', 'promisedDelivery']);
   const quantities = new Set(['quantity', 'available', 'accepted', 'rejected', 'minQuantity', 'pack']);
   const measured = new Set(['voltage', 'current', 'width', 'weight', 'cable']);

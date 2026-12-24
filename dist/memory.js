@@ -66,21 +66,25 @@
   function save(state, records, { replace = false, timestamp = new Date().toISOString() } = {}) {
     const next = structuredClone(state);
     const current = new Map(next.records.map(record => [record.id, record]));
-    const identities = new Map(next.records.map(record => [record.identity ?? record.id, record.id]));
+    const saved = impact.recordIndex(next.records);
     let changed = false;
     for (const incoming of records) {
-      const byIdentity = identities.get(incoming.identity ?? incoming.id);
-      const previous = replace ? current.get(incoming.id) : current.get(byIdentity ?? incoming.id);
-      if (replace && byIdentity && previous && byIdentity !== previous.id) throw new Error('Another record already uses this reference.');
+      const match = saved.get(incoming);
+      const previous = replace ? current.get(incoming.id) : match;
+      if (replace && match && previous && match.id !== previous.id) throw new Error('Another record already uses this reference.');
       const fields = previous && !replace ? { ...previous.fields, ...incoming.fields } : incoming.fields;
       if (impact.missing(incoming.type, fields).length) throw new Error('Fill in each required record field before saving.');
       if (previous && sameFields(previous.fields, fields)) continue;
-      if (current.size >= 3000 && !previous) throw new Error('This workspace is full. Clarion holds up to 3,000 records, so these were not saved.');
-      const record = { ...incoming, id: previous?.id ?? incoming.id, fields, source: incoming.source || previous?.source || 'Manual entry',
+      if (current.size >= impact.RECORD_LIMIT && !previous) throw new Error(`This workspace is full. Clarion holds up to ${impact.RECORD_LIMIT.toLocaleString('en-IN')} records, so these were not saved. Archive old records under Business records, then try again.`);
+      // A record saved by an older version can hold this id for a different document.
+      let id = previous?.id ?? incoming.id;
+      for (let copy = 2; !previous && current.has(id); copy += 1) id = `${incoming.id}~${copy}`;
+      const { identity } = impact.makeRecord(incoming.type, fields);
+      const record = { ...incoming, id, identity, fields, source: incoming.source || previous?.source || 'Manual entry',
         updated: timestamp, revision: (previous?.revision ?? 0) + 1, approved: false };
       current.set(record.id, record);
-      if (previous) identities.delete(previous.identity ?? previous.id);
-      identities.set(record.identity ?? record.id, record.id);
+      if (previous) saved.remove(previous);
+      saved.add(record);
       next.events.push({ type: previous ? 'Revised' : 'Added', at: timestamp, id: record.id, record,
         changed: Object.keys(previous ? { ...previous.fields, ...fields } : fields).filter(key => previous?.fields[key] !== fields[key]) });
       changed = true;
@@ -89,6 +93,37 @@
     next.records = Array.from(current.values());
     next.version += 1;
     return next;
+  }
+
+  // Takes records out with their history. A deletion leaves one line saying what was removed and when.
+  function remove(state, ids, { type = 'Deleted', timestamp = new Date().toISOString() } = {}) {
+    const gone = new Set(ids);
+    const labels = state.records.filter(record => gone.has(record.id)).map(record => [record.type, record.label].join(' '));
+    if (!labels.length) return state;
+    return { ...state, version: state.version + 1, records: state.records.filter(record => !gone.has(record.id)),
+      events: state.events.filter(event => !gone.has(event.id)),
+      removals: [...(state.removals ?? []), { type, at: timestamp, count: labels.length, labels: labels.slice(0, 20) }].slice(-200) };
+  }
+
+  // Finished groups of linked records that are all older than the date. Product details, listings and labels stay, and so does
+  // anything that belongs with a newer record or, unless asked otherwise, still has an open problem.
+  function archivable(state, before, { includeOpen = false } = {}) {
+    const limit = impact.date(before);
+    if (limit === null) throw new Error('Choose a date.');
+    const trading = new Map(state.records.filter(record => ['order', 'quote', 'invoice', 'receipt', 'payment'].includes(record.type)).map(record => [record.id, record]));
+    const { links, issues } = impact.assess(state.records, state.events, state.decisions, state.reviewHistory);
+    const parent = new Map([...trading.keys()].map(id => [id, id]));
+    const root = id => { while (parent.get(id) !== id) { parent.set(id, parent.get(parent.get(id))); id = parent.get(id); } return id; };
+    const join = (a, b) => { if (trading.has(a) && trading.has(b)) parent.set(root(a), root(b)); };
+    links.forEach(link => join(link.a, link.b));
+    issues.forEach(issue => { const own = issue.ids.filter(id => trading.has(id)); own.slice(1).forEach(id => join(own[0], id)); });
+    const kept = new Set((includeOpen ? [] : issues).filter(issue => !issue.decision).flatMap(issue => issue.ids).filter(id => trading.has(id)).map(root));
+    for (const [id, record] of trading) {
+      const days = [record.fields.date, record.fields.due].map(impact.date).filter(value => value !== null);
+      const newest = days.length ? Math.max(...days) : Date.parse(record.updated ?? '');
+      if (!(newest < limit)) kept.add(root(id));
+    }
+    return [...trading.keys()].filter(id => !kept.has(root(id)));
   }
 
   function approve(state, id, author, note) {
@@ -198,5 +233,5 @@
       notes: 'Check the final two accepted closures before approving the invoice.', issueIds: [mismatch.id] }, { id: 'sample-closure-handover' });
   }
 
-  globalThis.RelayMemory = Object.freeze({ blank, currentWorkspace, load, write, save, approve, decide, effect, example });
+  globalThis.RelayMemory = Object.freeze({ remove, archivable, blank, currentWorkspace, load, write, save, approve, decide, effect, example });
 })();

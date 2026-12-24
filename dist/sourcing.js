@@ -35,7 +35,7 @@
     const delivery = core.arrival(start, f.leadDays);
     if (!delivery) blockers.push('delivery date unavailable');
     else if (delivery.at > due) blockers.push(`${count(Math.ceil((delivery.at - due) / day), 'day')} late`);
-    const unit = core.amount(f.unitPrice), fees = core.amount(f.fees);
+    const unit = core.unitAmount(f.unitPrice), fees = core.amount(f.fees);
     const declared = core.declaredCurrency(f);
     const quoteCurrency = declared === undefined ? 'INR' : declared;
     if (unit === null || unit < 0 || fees === null || fees < 0 || !quoteCurrency) blockers.push('unit price, freight or currency needs verification');
@@ -72,7 +72,7 @@
         const extra = Math.min(remaining, candidate.available - candidate.minimum);
         const units = candidate.minimum + extra;
         remaining -= extra;
-        const subtotal = BigInt(candidate.unit) * BigInt(units) + BigInt(candidate.fees);
+        const subtotal = BigInt(core.priceFor(candidate.unit, units * 1000) ?? Number.MAX_SAFE_INTEGER) + BigInt(candidate.fees);
         cents += subtotal;
         gaps += BigInt(units) * BigInt(candidate.evidenceGaps);
         allocations.push({ ...candidate, units, cost: Number(subtotal) });
@@ -137,8 +137,8 @@
     Object.assign(report, optimise(eligible, quantity, limit));
     if (!report.best) problems.push(`No allocation covers all ${count(quantity, 'unit')} within the selected supplier limit, minimum lots, stock, delivery and cost constraints.`);
     else {
-      const price = core.amount(order.fields.unitPrice);
-      const proceeds = price * quantity;
+      const price = core.unitAmount(order.fields.unitPrice);
+      const proceeds = price === null ? null : core.priceFor(price, quantity * 1000);
       const planCurrency = report.best.cost.currency;
       if (price !== null && price >= 0 && Number.isSafeInteger(proceeds) && core.currencyOf(order.fields) === planCurrency) {
         report.contribution = { cents: proceeds - report.best.cost.cents, currency: planCurrency };

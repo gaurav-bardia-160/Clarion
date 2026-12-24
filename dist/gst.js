@@ -18,11 +18,11 @@
   const SLABS_BEFORE = [0, 5, 12, 18, 28];
   const SPECIAL = [0.25, 1.5, 3];
   const cents = value => core.amount(value);
-  const money = (value, currency = 'INR') => value === null || value === undefined ? 'Unavailable'
+  const money = (value, currency = 'INR') => value === null || value === undefined ? 'Unavailable' : !currency ? core.money(value, currency)
     : new Intl.NumberFormat('en-IN', { style: 'currency', currency, minimumFractionDigits: value % 100 ? 2 : 0, maximumFractionDigits: 2 }).format(value / 100);
   const clean = value => String(value ?? '').trim();
   const refKey = value => clean(value).toUpperCase().replace(/[^A-Z0-9]/g, '');
-  const nameKey = value => clean(value).toLowerCase().replace(/\b(pvt|private|ltd|limited|llp|co|company|inc|the)\b/g, '').replace(/[^a-z0-9]/g, '');
+  const nameKey = value => clean(value).toLowerCase().replace(/\b(pvt|private|ltd|limited|llp|co|company|inc|the)\b/g, '').replace(/[^\p{L}\p{M}\p{N}]/gu, '');
 
   function normalizeGstin(value) {
     return clean(value).toUpperCase().replace(/[\s-]/g, '');
@@ -51,13 +51,24 @@
     return { ...result, valid: true, state, stateName, pan: gstin.slice(2, 12) };
   }
 
+  // Bills write the place of supply as 29-Karnataka, Karnataka (29), 29 - KA or New Delhi.
+  const stateName = value => value.toLowerCase().replace(/&/g, ' and ').replace(/\(.*?\)/g, ' ').replace(/[^a-z]+/g, ' ').trim();
+  const STATE_ALIASES = Object.freeze({ jk: '01', hp: '02', pb: '03', ch: '04', uk: '05', ua: '05', uttaranchal: '05', hr: '06', dl: '07', 'new delhi': '07', 'nct of delhi': '07', 'delhi nct': '07',
+    rj: '08', up: '09', br: '10', sk: '11', ar: '12', nl: '13', mn: '14', mz: '15', tr: '16', ml: '17', as: '18', wb: '19', jh: '20', or: '21', od: '21', orissa: '21', cg: '22', ct: '22', chattisgarh: '22',
+    mp: '23', gj: '24', dn: '26', dd: '26', 'daman and diu': '26', 'dadra and nagar haveli': '26', mh: '27', ka: '29', ga: '30', ld: '31', kl: '32', tn: '33', tamilnadu: '33', py: '34', pondicherry: '34',
+    an: '35', 'andaman and nicobar': '35', ts: '36', tg: '36', ad: '37', ap: '37', 'andhra pradesh': '37', la: '38' });
   function stateOf(value) {
     const text = clean(value);
     if (/^\d{1,2}$/.test(text)) return STATES[text.padStart(2, '0')] ? text.padStart(2, '0') : '';
     const gst = validateGstin(text);
     if (gst.state) return gst.state;
-    const found = Object.entries(STATES).find(([, name]) => name.toLowerCase() === text.toLowerCase());
-    return found ? String(found[0]).padStart(2, '0') : '';
+    const name = stateName(text);
+    const found = STATE_ALIASES[name] ?? Object.entries(STATES).find(([, label]) => stateName(label) === name)?.[0];
+    const named = found ? String(found).padStart(2, '0') : '';
+    const code = text.match(/^(\d{1,2})\s*[-–:,.]?\s*\D/)?.[1] ?? text.match(/\D\(?\s*(\d{1,2})\s*\)?$/)?.[1];
+    const coded = code && (STATES[code.padStart(2, '0')] ?? STATES[Number(code)]) ? code.padStart(2, '0') : '';
+    // A code and a name that disagree, such as 27-Karnataka, settle nothing.
+    return code && named && coded !== named ? '' : named || (name.length < 3 || !named ? coded : '');
   }
 
   const beforeReform = value => {
@@ -79,6 +90,9 @@
     return { ...parts, split, oneSided, tax: split ? sum : tax, recordedTax: tax };
   }
 
+  // True unless the record says the bill has one item.
+  const severalItems = f => clean(f.invoiceItems) ? clean(f.invoiceItems).split(/\r?\n/).filter(line => line.trim()).length > 1 : !clean(f.sku) && !clean(f.quantity) && taxParts(f).split;
+
   // Checks one invoice record. profile: { gstin, state } of the buying business.
   function invoiceChecks(record, profile = {}) {
     const f = record.fields ?? {};
@@ -94,7 +108,9 @@
       add('Billed to', 'warn', `The invoice is billed to ${normalizeGstin(f.buyerGstin)}, not your GSTIN ${normalizeGstin(profile.gstin)}. Credit can only be claimed on invoices billed to you.`);
     }
     const supplierState = supplier.state || stateOf(f.supplierGstin);
-    const buyerState = stateOf(f.placeOfSupply) || buyer.state || stateOf(profile.state);
+    const place = clean(f.placeOfSupply), placeState = stateOf(place);
+    // An unread place of supply is reported, not replaced with the buyer's own state.
+    const buyerState = place ? placeState : buyer.state || stateOf(profile.state);
     const supply = supplierState && buyerState ? (supplierState === buyerState ? 'intra' : 'inter') : null;
     const subtotal = cents(f.subtotal), total = cents(f.total);
     const parts = taxParts(f);
@@ -106,11 +122,13 @@
     } else if (supply === 'inter') {
       if (parts.split && ((parts.cgst ?? 0) > 0 || (parts.sgst ?? 0) > 0)) add('Tax type', 'warn', 'Supplier and buyer are in different states, so the invoice should charge IGST, not CGST and SGST.');
       else add('Tax type', 'ok', 'Inter-state supply: IGST applies.');
-    } else add('Tax type', 'info', 'Add your GSTIN or state in GST settings to check CGST, SGST and IGST.');
+    } else if (place && !placeState) add('Tax type', 'info', `The place of supply “${place.slice(0, 40)}” is not a state Clarion knows. Enter a state name or its two-digit code.`);
+    else add('Tax type', 'info', 'Add your GSTIN or state in GST settings to check CGST, SGST and IGST.');
     if (subtotal !== null && total !== null && parts.tax !== null) {
-      const gap = subtotal + parts.tax - total;
-      if (Math.abs(gap) > 100) add('Tax totals', 'warn', `Taxable value ${money(subtotal)} plus GST ${money(parts.tax)} is ${money(subtotal + parts.tax)}, but the invoice total is ${money(total)}.`);
-      else add('Tax totals', 'ok', `Taxable value ${money(subtotal)} plus GST ${money(parts.tax)} ${gap ? 'is within ₹1 of' : 'equals'} the total.`);
+      const charges = (cents(f.cess) ?? 0) + (cents(f.tcs) ?? 0);
+      const gap = subtotal + parts.tax + charges - total;
+      if (Math.abs(gap) > 100) add('Tax totals', 'warn', `Taxable value ${money(subtotal)} plus GST ${money(parts.tax)}${charges ? `, cess and TCS ${money(charges)}` : ''} is ${money(subtotal + parts.tax + charges)}, but the invoice total is ${money(total)}.`);
+      else add('Tax totals', 'ok', `Taxable value ${money(subtotal)} plus GST ${money(parts.tax)}${charges ? `, cess and TCS ${money(charges)}` : ''} ${gap ? 'is within ₹1 of' : 'equals'} the total.`);
       if (parts.split && parts.recordedTax !== null && Math.abs(parts.recordedTax - parts.tax) > 100) add('Tax split', 'warn', `CGST, SGST and IGST add up to ${money(parts.tax)}, but the tax field says ${money(parts.recordedTax)}.`);
     }
     let rate = null;
@@ -121,6 +139,8 @@
       if (parts.tax === 0 && supplier.valid) add('GST rate', 'warn', 'No GST charged by a registered supplier. Confirm the goods are exempt or nil-rated; otherwise ask for a corrected invoice.');
       // Tax is rounded to the rupee at most once per tax line, so a real slab is never further away than that.
       else if (Math.abs(parts.tax - subtotal * nearest / 100) <= (parts.cgst !== null && parts.sgst !== null ? 100 : 50)) add('GST rate', 'ok', `Effective rate ${nearest}%${beforeReform(f.date) ? ' (rates before 22 September 2025)' : ''}.`);
+      // One bill can hold items at 5% and 18%, which gives a rate in between. Old slabs and rates outside the range are still reported.
+      else if (rate < Math.max(...slabs) && ![12, 28].some(old => Math.abs(old - rate) < 0.1) && severalItems(f)) add('GST rate', 'info', `The GST comes to ${rate}% overall. That is normal when a bill has items at different rates. Check the rate of each item.`);
       else add('GST rate', 'warn', `Effective rate ${rate}% does not match a GST slab (${slabs.join('%, ')}%). Check the HSN rate or a rounding error.`);
     }
     const billedElsewhere = Boolean(f.buyerGstin && profile.gstin && normalizeGstin(f.buyerGstin) !== normalizeGstin(profile.gstin));
@@ -140,8 +160,11 @@
     cgst: ['central tax', 'central tax (₹)', 'cgst', 'camt'],
     sgst: ['state/ut tax', 'state/ut tax (₹)', 'state tax', 'sgst', 'samt'],
     cess: ['cess', 'cess (₹)', 'csamt'],
-    itc: ['itc availability', 'itc available', 'itcavl']
+    itc: ['itc availability', 'itc available', 'itcavl'],
+    reverse: ['supply attract reverse charge', 'supply attracts reverse charge', 'reverse charge', 'rev']
   };
+  // Portal exports write the same heading as Central Tax(₹), Central Tax (₹) or Central tax.
+  const heading = value => String(value).toLowerCase().replace(/\((?:₹|rs\.?|inr)\)|[₹*]/g, ' ').replace(/\s+/g, ' ').trim();
 
   function splitCsvLine(line, delimiter) {
     const out = []; let cur = ''; let quoted = false;
@@ -179,7 +202,7 @@
     return {
       gstin: normalizeGstin(values.gstin), tradeName: clean(values.tradeName), invoiceNo: clean(values.invoiceNo), date: isoDate(values.date),
       value: num(values.value), taxable: num(values.taxable), igst: num(values.igst) ?? 0, cgst: num(values.cgst) ?? 0, sgst: num(values.sgst) ?? 0,
-      cess: num(values.cess) ?? 0, itcAvailable: !/^(n|no)$/i.test(clean(values.itc))
+      cess: num(values.cess) ?? 0, itcAvailable: !/^(n|no)$/i.test(clean(values.itc)), reverseCharge: /^(y|yes)$/i.test(clean(values.reverse))
     };
   }
 
@@ -242,7 +265,7 @@
         for (const inv of supplier?.inv ?? []) {
           const { values, readable } = documentTax(inv);
           if (!readable) unreadable.push(clean(inv.inum) || 'no number');
-          rows.push(row2b({ gstin: supplier.ctin, tradeName: supplier.trdnm, invoiceNo: inv.inum, date: inv.dt, value: inv.val, ...values, itc: inv.itcavl }));
+          rows.push(row2b({ gstin: supplier.ctin, tradeName: supplier.trdnm, invoiceNo: inv.inum, date: inv.dt, value: inv.val, ...values, itc: inv.itcavl, reverse: inv.rev }));
         }
       }
       // A zero here would look like a supplier who filed no tax, so stop instead of guessing.
@@ -255,10 +278,16 @@
     const delimiter = (lines[0].match(/\t/g) ?? []).length > (lines[0].match(/,/g) ?? []).length ? '\t' : ',';
     const headerIndex = lines.findIndex(line => /gstin|ctin/i.test(line));
     if (headerIndex < 0) return failed('Add a header row with GSTIN of supplier, Invoice number, Invoice date, Taxable value and tax columns.');
-    const headers = splitCsvLine(lines[headerIndex], delimiter).map(h => h.toLowerCase().replace(/\s+/g, ' ').trim());
-    const index = Object.fromEntries(Object.entries(columnAliases).map(([key, names]) => [key, headers.findIndex(h => names.includes(h))]));
+    const headers = splitCsvLine(lines[headerIndex], delimiter).map(heading);
+    const index = Object.fromEntries(Object.entries(columnAliases).map(([key, names]) => [key, headers.findIndex(h => names.map(heading).includes(h))]));
     if (index.gstin < 0 || index.invoiceNo < 0) return failed('The file needs at least a supplier GSTIN column and an invoice number column.');
-    const rows = lines.slice(headerIndex + 1).map(line => splitCsvLine(line, delimiter)).filter(cells => cells[index.gstin] && cells[index.invoiceNo])
+    // A tax column that is not recognised would read as zero tax filed, so stop instead.
+    if (index.igst < 0 && index.cgst < 0 && index.sgst < 0) return failed('No tax columns were found. Use the headings Integrated Tax, Central Tax and State/UT Tax.');
+    if ((index.cgst < 0) !== (index.sgst < 0)) return failed(`The ${index.cgst < 0 ? 'Central Tax' : 'State/UT Tax'} column was not found. Add it and load the file again.`);
+    const cellRows = lines.slice(headerIndex + 1).map(line => splitCsvLine(line, delimiter)).filter(cells => cells[index.gstin] && cells[index.invoiceNo]);
+    const unread = cellRows.find(cells => ['taxable', 'igst', 'cgst', 'sgst'].some(key => index[key] >= 0 && clean(cells[index[key]]).replace(/^-$/, '') && num(cells[index[key]]) === null));
+    if (unread) return failed(`An amount for invoice ${unread[index.invoiceNo]} could not be read. Check that row and load the file again.`);
+    const rows = cellRows
       .map(cells => row2b(Object.fromEntries(Object.entries(index).map(([key, i]) => [key, i >= 0 ? cells[i] : '']))));
     return parsed(rows, { errors: rows.length ? [] : ['No invoice rows were found under the header.'] });
   }
@@ -275,7 +304,11 @@
     const used = new Set();
     const byNumber = new Map();
     rows.forEach((row, i) => { const key = refKey(row.invoiceNo); if (!byNumber.has(key)) byNumber.set(key, []); byNumber.get(key).push({ row, i }); });
-    const results = invoices.map(record => {
+    // The portal may drop leading zeros: 0045 and 45. These are tried only after every exact number has been matched.
+    const looseNumber = value => clean(value).toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean).map(part => part.replace(/(^|[A-Z])0+(?=\d)/g, '$1')).join('');
+    const byLoose = new Map();
+    rows.forEach((row, i) => { const key = looseNumber(row.invoiceNo); if (!byLoose.has(key)) byLoose.set(key, []); byLoose.get(key).push({ row, i }); });
+    const prepared = invoices.map(record => {
       const check = invoiceChecks(record, profile);
       const number = refKey(record.fields.invoiceId);
       const gstin = normalizeGstin(record.fields.supplierGstin);
@@ -290,8 +323,18 @@
       let index = gstin ? find(row => row.gstin === gstin) : -1;
       let matchedBy = 'GSTIN and invoice number';
       if (index < 0) { index = find(sameSupplier); matchedBy = 'supplier name and invoice number'; }
+      if (index >= 0) used.add(index);
+      return { record, check, gstin, index, matchedBy };
+    });
+    for (const item of prepared) {
+      if (item.index >= 0 || !item.gstin) continue;
+      const near = (byLoose.get(looseNumber(item.record.fields.invoiceId)) ?? []).filter(({ row, i }) => !used.has(i) && row.gstin === item.gstin &&
+        (daysApart(item.record.fields.date, row.date) ?? Infinity) <= 3);
+      if (near.length !== 1) continue;
+      item.index = near[0].i; item.matchedBy = 'GSTIN, date and invoice number without leading zeros'; used.add(item.index);
+    }
+    const results = prepared.map(({ record, check, gstin, index, matchedBy }) => {
       if (index < 0) return { record, check, status: 'missing', row: null, booksTax: check.parts.tax ?? 0, portalTax: 0, diffs: [] };
-      used.add(index);
       const row = rows[index];
       const portalTax = row.igst + row.cgst + row.sgst;
       const booksTax = check.parts.tax ?? 0;
@@ -301,19 +344,27 @@
       if (row.taxable !== null && check.subtotal !== null && Math.abs(row.taxable - check.subtotal) > 100) diffs.push(`Taxable value ${money(check.subtotal)} in books, ${money(row.taxable)} in GSTR-2B.`);
       if (Math.abs(portalTax - booksTax) > 100) diffs.push(`GST ${money(booksTax)} in books, ${money(portalTax)} in GSTR-2B.`);
       if (daysApart(record.fields.date, row.date) > 3) diffs.push(`Invoice date ${isoDate(record.fields.date)} in books, ${isoDate(row.date)} in GSTR-2B.`);
+      // Equal totals under different heads (CGST and SGST against IGST) are still the wrong credit.
+      const heads = [['IGST', check.parts.igst ?? 0, row.igst], ['CGST', check.parts.cgst ?? 0, row.cgst], ['SGST', check.parts.sgst ?? 0, row.sgst]];
+      const wrongHead = check.parts.split && Math.abs(portalTax - booksTax) <= 100 && heads.some(([, books, filed]) => Math.abs(books - filed) > 100);
+      if (wrongHead) diffs.push(`Books show ${heads.filter(head => head[1]).map(head => `${head[0]} ${money(head[1])}`).join(' and ')}, GSTR-2B shows ${heads.filter(head => head[2]).map(head => `${head[0]} ${money(head[2])}`).join(' and ')}.`);
       if (!row.itcAvailable) diffs.push('GSTR-2B marks this credit as not available.');
-      return { record, check, row, matchedBy, status: diffs.length ? 'mismatch' : 'matched', booksTax, portalTax, diffs };
+      if (row.reverseCharge) diffs.push('Reverse charge: you pay this GST to the government first, then claim it.');
+      const atRisk = !row.itcAvailable || row.reverseCharge ? booksTax : wrongHead ? heads.reduce((total, [, books, filed]) => total + Math.max(0, books - filed), 0) : Math.max(0, booksTax - portalTax);
+      return { record, check, row, matchedBy, atRisk, status: diffs.length ? 'mismatch' : 'matched', booksTax, portalTax, diffs };
     });
     const extra = rows.map((row, i) => ({ row, i })).filter(({ i }) => !used.has(i)).map(({ row }) => ({ record: null, row, status: 'not-in-books', booksTax: 0, portalTax: row.igst + row.cgst + row.sgst, diffs: [] }));
     const sum = (list, fn) => list.reduce((total, item) => total + fn(item), 0);
+    // Rows loaded before reverse charge was read have no flag, so only a clear yes excludes them.
+    const claimable = row => row.itcAvailable !== false && !row.reverseCharge;
     const missing = results.filter(item => item.status === 'missing');
     const mismatched = results.filter(item => item.status === 'mismatch');
     const matched = results.filter(item => item.status === 'matched');
     const summary = {
       invoices: invoices.length, matched: matched.length, mismatched: mismatched.length, missing: missing.length, notInBooks: extra.length,
       itcSafe: sum(matched, item => Math.min(item.booksTax, item.portalTax)),
-      itcAtRisk: sum(missing, item => item.booksTax) + sum(mismatched, item => Math.max(0, item.booksTax - item.portalTax)),
-      itcUnbooked: sum(mismatched, item => Math.max(0, item.portalTax - item.booksTax)) + sum(extra, item => item.portalTax)
+      itcAtRisk: sum(missing, item => item.booksTax) + sum(mismatched, item => item.atRisk),
+      itcUnbooked: sum(mismatched.filter(item => claimable(item.row)), item => Math.max(0, item.portalTax - item.booksTax)) + sum(extra.filter(item => claimable(item.row)), item => item.portalTax)
     };
     return { results, extra, summary };
   }

@@ -24,6 +24,7 @@
     const details = core.invoiceDetails(invoice);
     const seller = core.supplierKey(f.supplier);
     const currency = core.declaredCurrency(f), total = core.amount(f.total), subtotal = core.amount(f.subtotal), tax = core.amount(f.tax);
+    const totals = core.invoiceTotals(f);
     if (!details.expanded && (!core.ref(f.orderId) || !core.ref(f.sku) || !core.quantity(f.quantity) || !seller || core.date(f.date) === null)) {
       add('Invoice references', 'Incomplete', 'A readable invoice date, purchase order, SKU, supplier, and positive quantity are needed.',
         'Enter the missing fields from the original invoice.', [invoice]);
@@ -33,8 +34,9 @@
     if (!currency || total === null || subtotal === null || tax === null || total < 0 || subtotal < 0 || tax < 0 || !Number.isSafeInteger(subtotal + tax)) {
       add('Invoice totals', 'Incomplete', 'A stated currency, subtotal, tax and total are needed for an exact check.',
         'Enter the printed amounts and currency. Use zero when the invoice explicitly records zero tax.', [invoice]);
-    } else if (total === subtotal + tax) {
-      add('Invoice totals', 'Verified', 'Subtotal and tax reconcile exactly with the invoice total.', '', [invoice]);
+    } else if (totals?.ok) {
+      add('Invoice totals', 'Verified', totals.rounded ? `Subtotal and tax come to ${core.money(totals.expected, currency)}. The invoice rounds this to ${core.money(total, currency)}.`
+        : `Subtotal${totals.charges ? ', tax, cess and TCS' : ' and tax'} reconcile exactly with the invoice total.`, '', [invoice]);
     }
 
     if (details.expanded && details.rows.length && details.subtotal === subtotal && subtotal !== null && currency) {
@@ -46,18 +48,17 @@
     });
     const purchaseOrders = new Set(details.rows.map(row => core.ref(row.fields.orderId)).filter(Boolean));
     checkFreight(file, lineChecks, add);
-    const seenPayments = file.records.filter(record => record.type === 'payment' && core.ref(record.fields.invoiceId) === core.ref(f.invoiceId) &&
-      (!core.supplierKey(record.fields.supplier) || core.supplierKey(record.fields.supplier) === seller) &&
-      ['settled', 'waiting'].includes(core.paymentState(record.fields.status)));
+    const allInvoices = file.records.filter(record => record.type === 'invoice' && core.ref(record.fields.invoiceId) === core.ref(f.invoiceId));
+    const ownPayments = file.records.filter(record => record.type === 'payment' && core.ref(record.fields.invoiceId) === core.ref(f.invoiceId) &&
+      core.paymentTargets(record, allInvoices).some(item => item.id === id));
+    const seenPayments = ownPayments.filter(record => ['settled', 'waiting'].includes(core.paymentState(record.fields.status)));
     if (seenPayments.length) {
       add('Prior payments', 'Human review', seenPayments.map(record => `${record.label} · ${record.fields.status} · ${record.fields.amount || 'Amount missing'}.`),
         'Reconcile the bank and payment queue before approving another invoice entry.', seenPayments);
     } else {
       add('Prior payments', 'Verified', 'No settled or scheduled payment with this supplier and invoice reference is recorded.', '');
     }
-    const unclearPayments = file.records.filter(record => record.type === 'payment' && core.ref(record.fields.invoiceId) === core.ref(f.invoiceId) &&
-      (!core.supplierKey(record.fields.supplier) || core.supplierKey(record.fields.supplier) === seller) &&
-      !core.paymentState(record.fields.status));
+    const unclearPayments = ownPayments.filter(record => !core.paymentState(record.fields.status));
     if (unclearPayments.length) add('Payment status needs checking', 'Human review', unclearPayments.map(record => `${record.label} · ${record.fields.status || 'blank status'} · ${record.fields.amount || 'Amount missing'}.`),
       'Confirm from the bank or ledger whether this payment was made, then set the status.', unclearPayments);
     const related = new Set([invoice.id, ...lineChecks.flatMap(item => [item.order?.id, item.latest?.id])]);
@@ -101,8 +102,12 @@
     const signature = JSON.stringify([base, signoff?.at ?? '']);
     checks.sort((a, b) => rank.indexOf(a.state) - rank.indexOf(b.state));
     const state = checks[0]?.state ?? 'Incomplete';
+    // A bill with missing evidence can still be approved by a person who gives a reason. A bill that contradicts the records cannot,
+    // and a manager sign-off is never skipped.
+    const exceptable = !['Verified', 'Contradictory'].includes(state) && !(checkpoint && !signoff) && Boolean(currency) && total > 0 && Boolean(seller) &&
+      core.date(f.date) !== null && !details.errors.length && (!totals || totals.ok);
     const reviews = (file.invoiceReviews ?? []).filter(review => review.id === id);
-    return { invoice, rows: details.rows, expanded: details.expanded, orders: [...new Set(lineChecks.map(item => item.order).filter(Boolean))], checks, ids, signature, state, reviews, signoff, needsManager: Boolean(checkpoint && !signoff), manager: recordedPolicy?.manager, base,
+    return { invoice, rows: details.rows, expanded: details.expanded, orders: [...new Set(lineChecks.map(item => item.order).filter(Boolean))], checks, ids, signature, state, exceptable, reviews, signoff, needsManager: Boolean(checkpoint && !signoff), manager: recordedPolicy?.manager, base,
       approval: reviews.find(review => review.signature === signature && review.status === 'Approved') };
   }
 
@@ -152,11 +157,15 @@
         add('Approved price', 'Incomplete', 'The invoice subtotal and approved quote are unavailable in a common stated currency.',
           'Verify the currency, unit price, and separately quoted fees.', [latest]);
       } else {
-        const exact = subtotal === agreed.cents && (!invoice.lineNumber || lineFreight <= availableFees);
-        add('Approved price', exact ? 'Verified' : 'Contradictory',
+        const freightAllowed = !invoice.lineNumber || lineFreight <= availableFees;
+        // A later part delivery often has no freight, because the first invoice carried all of it.
+        const withoutFreight = !invoice.lineNumber && availableFees > 0 && subtotal === agreed.cents - availableFees;
+        const exact = (subtotal === agreed.cents || withoutFreight) && freightAllowed;
+        const lower = !exact && freightAllowed && subtotal < agreed.cents;
+        add('Approved price', exact ? 'Verified' : lower ? 'Human review' : 'Contradictory',
           [`Approved quote ${latest.label} calculates ${core.money(agreed.cents, currency)} for ${quantity} units including ${invoice.lineNumber ? 'the stated line freight' : 'quoted fees'}.`,
-            `Invoice subtotal is ${core.money(subtotal, currency)}.${invoice.lineNumber && lineFreight > availableFees ? ' The line freight also exceeds the approved freight allowance.' : ''}`],
-          exact ? '' : 'Check staged fees, discounts or updated terms and record the agreed correction.', [latest]);
+            `Invoice subtotal is ${core.money(subtotal, currency)}.${withoutFreight ? ' It charges no freight.' : ''}${lower ? ' That is below the agreed price.' : ''}${invoice.lineNumber && lineFreight > availableFees ? ' The line freight also exceeds the approved freight allowance.' : ''}`],
+          exact ? '' : lower ? 'Confirm the lower price is a discount and not a different item or a short bill.' : 'Check staged fees, discounts or updated terms and record the agreed correction.', [latest]);
       }
       const baseline = assessment.specsBySku.get(sku);
       const keys = core.specs.filter(key => baseline?.fields[key]);
@@ -234,6 +243,13 @@
   }
 
   const person = name => String(name ?? '').trim().normalize('NFKC').toLocaleLowerCase().replace(/\s+/gu, ' ');
+  // Amit and Amit K are treated as one person where two different people are needed.
+  function samePerson(a, b) {
+    const left = person(a).split(/[ .]+/).filter(Boolean), right = person(b).split(/[ .]+/).filter(Boolean);
+    const [short, long] = left.length <= right.length ? [left, right] : [right, left];
+    return short.length > 0 && short.every(part => long.includes(part));
+  }
+  const signed = input => input.pinChecked === true ? { pinChecked: true } : {};
   const triggers = (fields, policy) => core.declaredCurrency(fields) === policy.currency && core.amount(fields.total) > policy.cents &&
     (core.date(fields.date) ?? -Infinity) >= core.date(policy.effective);
 
@@ -253,10 +269,10 @@
   function publishPolicy(file, input) {
     const draft = file.invoicePolicyDraft;
     const author = String(input.author ?? '').trim();
-    if (!draft || draft.id !== input.id || !author || author.length > 80 || person(author) === person(draft.author)) {
+    if (!draft || draft.id !== input.id || !author || author.length > 80 || samePerson(author, draft.author)) {
       throw new Error('A different reviewer must approve the current policy draft.');
     }
-    const policy = { ...draft, approvedBy: author, at: new Date().toISOString() };
+    const policy = { ...draft, approvedBy: author, ...signed(input), at: new Date().toISOString() };
     return { ...file, invoicePolicy: policy, invoicePolicyDraft: null, invoicePolicyHistory: [...(file.invoicePolicyHistory ?? []), policy] };
   }
 
@@ -266,7 +282,7 @@
     if (!report.needsManager || report.base !== input.base || !author || person(author) !== person(report.manager) || !note || note.length > 500) {
       throw new Error('The manager named in the active policy must sign off on the current evidence.');
     }
-    const item = { id, signature: report.base, author, note, at: new Date().toISOString() };
+    const item = { id, signature: report.base, author, note, ...signed(input), at: new Date().toISOString() };
     return { ...file, invoiceManagerReviews: [...(file.invoiceManagerReviews ?? []), item] };
   }
 
@@ -280,7 +296,7 @@
     if (!record || record.revision !== input.revision || !globalThis.RelaySourcing.active(record) ||
         !author || author.length > 80 || !note || note.length > 500) throw new Error('Open the current active quote and enter a reviewer and note.');
     if (isQuoteApproved(record, file.quoteApprovals?.[id])) throw new Error('The current quotation already has a review.');
-    const review = { id, author, note, revision: record.revision, version: recordsVersion(record), at: new Date().toISOString() };
+    const review = { id, author, note, revision: record.revision, version: recordsVersion(record), ...signed(input), at: new Date().toISOString() };
     return { ...file, quoteApprovals: { ...file.quoteApprovals, [id]: review }, quoteApprovalHistory: [...(file.quoteApprovalHistory ?? []), review] };
   }
 
@@ -292,11 +308,12 @@
     }
     const author = String(input.author ?? '').trim(), note = String(input.note ?? '').trim(), status = input.status;
     if (!author || author.length > 80 || !note || note.length > 500 || !['Approved', 'Held'].includes(status)) throw new Error('Enter a reviewer and decision note.');
-    if (status === 'Approved' && report.state !== 'Verified') throw new Error('Invoice approval requires all current checks to be verified.');
-    if (status === 'Approved' && report.signoff && person(author) === person(report.signoff.author)) throw new Error('The invoice reviewer and manager signer must be different.');
+    const exception = status === 'Approved' && report.state !== 'Verified' && input.exception === 'yes' && report.exceptable;
+    if (status === 'Approved' && report.state !== 'Verified' && !exception) throw new Error('Invoice approval requires all current checks to be verified.');
+    if (status === 'Approved' && report.signoff && samePerson(author, report.signoff.author)) throw new Error('The invoice reviewer and manager signer must be different.');
     const correctedHold = status === 'Approved' ? report.reviews.findLast(item => item.status === 'Held') : undefined;
     return { ...file, invoiceReviews: [...(file.invoiceReviews ?? []), { id, author, note, status, signature: report.signature,
-      checks: report.checks, correctedHoldAt: correctedHold?.at, at: new Date().toISOString() }] };
+      checks: report.checks, ...signed(input), ...(exception ? { exceptions: report.checks.filter(check => check.state !== 'Verified').map(check => check.name) } : {}), correctedHoldAt: correctedHold?.at, at: new Date().toISOString() }] };
   }
 
   function simulateOrder(file, id, proposed, orderId) {
@@ -313,7 +330,7 @@
     const before = related(assess(file)), after = related(assess(snapshot));
     const old = new Map(before.map(issue => [issue.id, issue.signature]));
     const next = new Set(after.map(issue => issue.id));
-    const price = core.amount(order.fields.unitPrice), currency = core.declaredCurrency(order.fields);
+    const price = core.unitAmount(order.fields.unitPrice), currency = core.declaredCurrency(order.fields);
     const change = price !== null && price >= 0 ? Math.round((quantity - existingQuantity) * price) : null;
     return { from: existingQuantity, quantity, order, current: current.state, state: changed.state,
       newIssues: after.filter(issue => old.get(issue.id) !== issue.signature), cleared: before.filter(issue => !next.has(issue.id)),

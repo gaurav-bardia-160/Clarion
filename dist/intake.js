@@ -1,5 +1,6 @@
 (() => {
   'use strict';
+  const layout = globalThis.ClarionBillLayout ?? { isBill: () => false, merge: fields => ({ ...fields }) };
   const { normalize, types, fieldLabels, missing, makeRecord, invoiceLineKeys, supplierKey, ref, amount, date, declaredCurrency } = globalThis.RelayImpact;
   const aliasGroups = {
     receiptId: ['grn', 'grn no', 'grn number', 'grn reference', 'goods receipt no', 'goods receipt number', 'goods receipt note', 'goods received note', 'receiving report', 'receiving report no', 'receiving note no', 'receipt no', 'receipt number', 'receipt id', 'receipt reference'],
@@ -17,6 +18,7 @@
     invoiceId: ['invoice', 'invoice id', 'invoice ref', 'invoice no', 'inv no', 'bill no', 'bill number', 'invoice reference'], total: ['total', 'grand total', 'total payable', 'amount due', 'total due', 'invoice amount'],
     lineNumber: ['invoice line', 'invoice line number', 'line no', 'row number'], lineSubtotal: ['line amount', 'pre tax line amount', 'line net amount', 'item subtotal'],
     lineFreight: ['item freight', 'freight for line', 'line delivery charge'],
+    cess: ['compensation cess', 'total cess'], tcs: ['tcs amount', 'tax collected at source'],
     subtotal: ['sub total', 'net amount', 'taxable amount', 'taxable value', 'before tax'], tax: ['gst', 'vat', 'total tax', 'gst amount'], date: ['date', 'invoice date', 'order date', 'quote date', 'payment date', 'issued', 'bill date', 'settled on', 'posting date', 'receipt date', 'received on', 'receiving date', 'inspection date', 'date received', 'grn date'],
     paymentId: ['transaction id', 'transaction reference', 'payment id', 'utr', 'bank reference', 'transfer reference', 'voucher number', 'reference no'], amount: ['paid amount', 'amount', 'settled amount', 'transfer amount', 'scheduled amount', 'debit'],
     status: ['payment status', 'order status', 'quote status', 'record status', 'state'], currency: ['ccy', 'currency code'],
@@ -103,7 +105,7 @@
     const scaled = Number(value) * 10 ** places, whole = Math.round(scaled);
     return Number.isSafeInteger(whole) && Math.abs(scaled - whole) < 1e-6 ? String(whole / 10 ** places) : value;
   }
-  const moneyKeys = new Set(['subtotal', 'tax', 'total', 'unitPrice', 'fees', 'amount', 'cgst', 'sgst', 'igst', 'lineSubtotal', 'lineFreight']);
+  const moneyKeys = new Set(['subtotal', 'tax', 'total', 'fees', 'amount', 'cgst', 'sgst', 'igst', 'cess', 'tcs', 'lineSubtotal', 'lineFreight']);
   const countKeys = new Set(['quantity', 'available', 'minQuantity', 'accepted', 'rejected']);
   function put(fields, key, raw) {
     if (!key || raw == null || raw === '') return;
@@ -117,6 +119,7 @@
     }
     if (fields[key]) return;
     if (moneyKeys.has(key)) value = withoutNoise(value, 2);
+    else if (key === 'unitPrice') value = withoutNoise(value, 4);
     else if (countKeys.has(key)) value = withoutNoise(value, 3);
     if (key === 'accepted' || key === 'rejected') {
       fields[key] = value.match(/^(\d+(?:\.\d+)?)\s*(?:units?|pcs?|pieces?)?$/i)?.[1] ?? value;
@@ -124,13 +127,13 @@
     }
     const numeric = ['quantity', 'available', 'leadDays', 'minQuantity'].includes(key);
     if (numeric) value = value.match(/^\d+(?:\.\d+)?(?=\s*(?:business\s+|working\s+|calendar\s+)?(?:days?|units?|pcs?|pieces?)?$)/i)?.[0] ?? value;
-    if (['tax', 'cgst', 'sgst', 'igst'].includes(key)) {
+    if (['tax', 'cgst', 'sgst', 'igst', 'cess', 'tcs'].includes(key)) {
       value = value.replace(/^\(?\s*@?\s*\d+(?:\.\d+)?\s*%\s*\)?\s*[:=]?\s*/, '');
       if (!value) return;
     }
     if (['subtotal', 'tax', 'total', 'unitPrice', 'fees', 'amount'].includes(key)) {
-      const match = value.match(/^(?:(INR|USD|EUR|GBP|Rs\.?|₹|\$|€|£)\s*)?([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*(?:(INR|USD|EUR|GBP|Rs\.?|₹|\$|€|£))?\s*(?:\/-)?$/i);
-      if (match) {
+      const match = value.match(/^(?:(INR|USD|EUR|GBP|Rs\.?|₹|\$|€|£)\s*)?([0-9][0-9,]*(?:\.[0-9]{1,4})?)\s*(?:(INR|USD|EUR|GBP|Rs\.?|₹|\$|€|£))?\s*(?:\/-)?$/i);
+      if (match && (key === 'unitPrice' || !/\.\d{3}/.test(match[2]))) {
         const token = match[1] || match[3];
         if (token) {
           const code = currencyCode(token);
@@ -288,7 +291,7 @@
     return out;
   }
   function enrich(kind, original, text, header = []) {
-    const fields = { ...original };
+    const fields = kind === 'invoice' && !header.length ? layout.merge(original, text) : { ...original };
     if (kind === 'invoice') {
       const invoice = globalThis.RelayEngine.readInvoice(text);
       const labels = { Supplier: 'supplier', 'Invoice number': 'invoiceId', 'Invoice date': 'date', 'Purchase order': 'orderId', Subtotal: 'subtotal', Tax: 'tax', 'Invoice total': 'total' };
@@ -354,14 +357,18 @@
 
   function inspect(input, forced) {
     const text = String(input.text ?? '').replace(/^\uFEFF/, '').slice(0, 1300000);
-    const table = input.rows?.length ? input.rows : detectTable(text);
+    let table = input.rows?.length ? input.rows : detectTable(text);
+    // The ruled item table of a printed bill is not a list of records.
+    const printedBill = !input.rows?.length && !/\.(?:csv|tsv)$/i.test(input.name ?? '') && layout.isBill(text);
+    if (printedBill && table && headerMatches(table[findHeader(table)] ?? []) < 5) table = null;
     const headerIndex = table ? findHeader(table) : -1;
     if (table && headerIndex < 0 && !text) return { error: 'No recognisable headings found. Add headings like Purchase order, SKU, and Quantity, or paste the data as text.' };
     const header = headerIndex >= 0 ? table[headerIndex].map(cell => aliases.get(normalize(cell))) : [];
     const rows = headerIndex >= 0 ? table.slice(headerIndex + 1).filter(row => row.some(Boolean)) : [];
     const preamble = headerIndex > 0 ? table.slice(0, headerIndex).map(row => row.filter(Boolean).join(': ')).join('\n') : '';
     const initial = proseFields(header.length ? preamble : text);
-    const result = classify(initial, [input.name, input.sheet, text.slice(0, 2500), ...(table?.[headerIndex] ?? [])].join(' '), header);
+    let result = classify(initial, [input.name, input.sheet, text.slice(0, 2500), ...(table?.[headerIndex] ?? [])].join(' '), header);
+    if (printedBill && !header.length && result.kind !== 'invoice') result = { ...result, kind: 'invoice', certainty: 'Suggested classification', alternatives: [result.kind, ...result.alternatives].filter(item => item !== 'invoice').slice(0, 2) };
     const kind = forced || result.kind;
     const common = [];
     const expanded = kind === 'invoice' && header.length && (header.includes('lineNumber') || header.includes('lineSubtotal'));

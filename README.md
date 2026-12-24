@@ -46,7 +46,9 @@ Start a **Shift handover** from the Action queue or Order desk. Link open work a
 
 Use **Problem guides** to look up steps for payment, supplier, order, and quality issues. Open a guide from a finding, or search for a procedure and save team-specific steps and escalation instructions. Confirmed problems come from the review history in that workspace.
 
-The Windows app, PDF and photo recognition, and saved workspace all run locally. Open the same browser profile to access previously saved records. Records are held only in that profile, so use **Files > All records > Backup** to save a backup file and to restore one. Backup files are not encrypted.
+The Windows app, PDF and photo recognition, and saved workspace all run locally. Open the same browser profile to access previously saved records. Records are held only in that profile, so use **Files > All records > Backup** to save a backup file and to restore one. **Save with a password** encrypts the file; nobody can open it without the password. **Automatic backup** keeps one unencrypted copy per weekday in a folder you choose, while the app is open in Chrome or Edge.
+
+A workspace holds up to 15,000 records. **Files > All records > Space and archive** downloads a full backup and then takes finished records older than a date out of the workspace. **Delete record** on a record's page removes one record and its history.
 
 ## Try the approval checkpoint
 
@@ -74,13 +76,25 @@ Clarion can request structured commitment proposals from [Ollama](https://ollama
 
 Open **Commitments**, enter the message and its date, then review the proposals against the quoted evidence. Confirm dates and conditions before tracking a commitment. Clarion stores the source text you choose to save and links later evidence by supplier and order reference. Confirm fulfillment with a supporting record and note.
 
+## Approve bills that lack some evidence
+
+A bill that contradicts the saved records can only be held. When evidence is only missing, or needs a person's judgement (a rent bill, a part payment already made, an item without saved product details), **Approve with a reason** records the approval together with the checks that were open. A manager sign-off above the amount limit is never skipped. Rupee totals rounded to a whole rupee count as correct.
+
+**Files > All records > Approval PINs** is optional. Once one person has a PIN, every approval needs a listed name and that person's PIN. PINs do not lock the computer or hide records.
+
+## How bills are told apart
+
+A bill is identified by supplier, number and financial year (April to March). `INV-12` and `inv 12` are the same number; `INV-1/2` is a different one. Supplier names in Hindi and other scripts are supported. The same amount under a similar number, such as `104` and `INV-104A`, is reported as a possible repeat.
+
+`dist/bill-layout.js` reads boxed and table bills. It fills in amounts only when the taxable value, tax and total agree. Check the bill number after reading a photo: `/` can be read as `I`.
+
 ## Grow the business
 
 Choose **Try a linked example** on the Overview to see these tools with sample data.
 
 - **Money at stake** on the Overview totals what Clarion has caught in invoices, quotes and payments, and how much is protected once a finding is confirmed, an invoice is held, or its action is done. It also shows savings from split orders and GST credit at risk. **Owner report** opens from this panel: one printable page with next steps and a short summary to send on WhatsApp.
 - **Ask Clarion** answers plain questions such as "Which deliveries are late?" or "Cheapest quote for KIT-31" from saved records, including some Hinglish. Other questions go to the local model when Ollama is running.
-- **GST and ITC** has three tabs. **GST checks** validates supplier GSTINs, including the check digit, checks CGST, SGST and IGST against the place of supply and rates against the slabs in force on the invoice date, and matches invoices with a GSTR-2B JSON or CSV file. **E-invoice reader** reads the QR code on a GST e-invoice from a photo, PDF or pasted text and saves it. The QR signature is not verified offline, so every code is marked Not verified; credit notes, debit notes, unreadable dates and totals of zero or less are refused. GSTR-2B credit notes and amended invoices are counted in a warning but not matched. **Tally export** writes purchase vouchers as Tally Prime XML (Alt+O, Import, Transactions) and a purchase register CSV.
+- **GST and ITC** has three tabs. **GST checks** validates supplier GSTINs, including the check digit, checks CGST, SGST and IGST against the place of supply and rates against the slabs in force on the invoice date, and matches invoices with a GSTR-2B JSON or CSV file. **E-invoice reader** reads the QR code on a GST e-invoice from a photo, PDF or pasted text and saves it. The QR signature is not verified offline, so every code is marked Not verified; credit notes, debit notes, unreadable dates and totals of zero or less are refused. GSTR-2B credit notes and amended invoices are counted in a warning but not matched. Credit that GSTR-2B marks as not available, reverse charge and tax under the wrong head count as credit at risk. **Tally export** writes purchase vouchers as Tally Prime XML (Alt+O, Import, Transactions) and a purchase register CSV. Cess and TCS go to their own ledgers. Only rupee bills are exported.
 - **Supplier evidence** opens with a scorecard: delivery (35%), inspection (25%), billing (25%) and GST filing (15%), with a warning when one supplier takes most of the purchase spend.
 - **Scenario planning** ends with price and margin watch: billed prices against quotes, quotes ranked for each item, and the margin on each order.
 - **Supplier reminders** drafts messages in English or Hindi for billing gaps, rejected goods, short quotes, late deliveries and GST problems. Edit a draft, then open it in WhatsApp or email.

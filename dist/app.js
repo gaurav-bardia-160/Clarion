@@ -463,10 +463,54 @@
     });
   }
 
+  // Ruled lines around table cells make the reader skip whole rows, so long thin lines are painted out first. Small pictures are enlarged.
+  function withoutRules(source, width, height) {
+    const longest = Math.max(width, height);
+    const scale = longest < 1500 ? Math.min(2.5, 2000 / longest) : Math.min(1, 3600 / longest);
+    const canvas = document.createElement('canvas');
+    const w = canvas.width = Math.max(1, Math.round(width * scale)), h = canvas.height = Math.max(1, Math.round(height * scale));
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    context.fillStyle = '#fff'; context.fillRect(0, 0, w, h);
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(source, 0, 0, w, h);
+    const picture = context.getImageData(0, 0, w, h), pixels = picture.data;
+    const light = new Uint8Array(w * h);
+    for (let at = 0; at < light.length; at += 1) light[at] = pixels[at * 4] * .3 + pixels[at * 4 + 1] * .59 + pixels[at * 4 + 2] * .11;
+    // A pixel is ink when it is clearly darker than the paper around it, so shadows on a photo do not count.
+    const cell = 32, across = Math.ceil(w / cell), down = Math.ceil(h / cell), paper = new Uint8Array(across * down);
+    for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) { const spot = (y / cell | 0) * across + (x / cell | 0); if (light[y * w + x] > paper[spot]) paper[spot] = light[y * w + x]; }
+    const ink = new Uint8Array(w * h), rule = new Uint8Array(w * h);
+    for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) if (light[y * w + x] < paper[(y / cell | 0) * across + (x / cell | 0)] - 45) ink[y * w + x] = 1;
+    const long = Math.max(50, Math.round(Math.max(w, h) * .028)), thin = Math.max(5, Math.round(Math.max(w, h) * .0034));
+    const thickness = (at, step, limit) => { let size = 1; for (let next = at - step; next >= 0 && ink[next] && size <= limit; next -= step) size += 1; for (let next = at + step; next < ink.length && ink[next] && size <= limit; next += step) size += 1; return size; };
+    const sweep = (lines, length, start, step, side) => {
+      for (let line = 0; line < lines; line += 1) for (let from = 0; from < length;) {
+        if (!ink[start(line) + from * step]) { from += 1; continue; }
+        let to = from; while (to < length && ink[start(line) + to * step]) to += 1;
+        if (to - from >= long) for (let at = from; at < to; at += 1) { const spot = start(line) + at * step; if (thickness(spot, side, thin) <= thin) rule[spot] = 1; }
+        from = to;
+      }
+    };
+    sweep(h, w, line => line * w, 1, w);
+    sweep(w, h, line => line, w, 1);
+    let found = 0;
+    for (let y = 1; y < h - 1; y += 1) for (let x = 1; x < w - 1; x += 1) {
+      const at = y * w + x;
+      if (!rule[at]) continue;
+      found += 1;
+      const shade = paper[(y / cell | 0) * across + (x / cell | 0)];
+      for (const spot of [at, at - 1, at + 1, at - w, at + w]) if (rule[spot] || !ink[spot]) pixels[spot * 4] = pixels[spot * 4 + 1] = pixels[spot * 4 + 2] = shade;
+    }
+    if (found) context.putImageData(picture, 0, 0);
+    return canvas;
+  }
+
   async function recognize(image) {
     const worker = await createOcr();
     try {
-      const { data } = await worker.recognize(image);
+      let page = image;
+      try { const bitmap = await createImageBitmap(image); page = withoutRules(bitmap, bitmap.width, bitmap.height); bitmap.close(); } catch { /* Read the picture as it is. */ }
+      const { data } = await worker.recognize(page);
       return { text: data.text.trim(), confidence: data.confidence };
     } finally {
       await worker.terminate();
@@ -530,7 +574,7 @@
         canvas.height = Math.ceil(viewport.height);
         await page.render({ canvas, viewport }).promise;
         ocr ??= await createOcr();
-        const { data } = await ocr.recognize(canvas);
+        const { data } = await ocr.recognize(withoutRules(canvas, canvas.width, canvas.height));
         output.push(data.text.trim());
         confidence.push(data.confidence);
         canvas.width = 0;

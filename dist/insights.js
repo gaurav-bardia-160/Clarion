@@ -58,18 +58,39 @@
     return [...groups.values()].sort((a, b) => b.cents - a.cents);
   }
 
+  const grouped = (items, key) => {
+    const map = new Map();
+    for (const item of items) { const value = key(item); if (!map.has(value)) map.set(value, []); map.get(value).push(item); }
+    return map;
+  };
+
+  // The Home page, the owner report and Plan a purchase all ask for this, so it is worked out once per version of the records and day.
+  const savingsCache = new WeakMap();
   function savings(file) {
+    const known = savingsCache.get(file), day = today();
+    if (known?.day === day) return known.found;
+    const found = findSavings(file);
+    savingsCache.set(file, { day, found });
+    return found;
+  }
+  function findSavings(file) {
     const sourcing = globalThis.RelaySourcing;
     if (!sourcing) return [];
     const { assessed } = base(file);
     const orders = file.records.filter(record => record.type === 'order');
     const specs = core.approvedSpecs(file.records, file.events);
     const found = [];
+    const ids = new Set(orders.map(order => order.id)), linkedTo = new Map(orders.map(order => [order.id, new Set()]));
+    for (const link of assessed.links) if (link.confidence === 'Matched') {
+      if (ids.has(link.a)) linkedTo.get(link.a).add(link.b);
+      if (ids.has(link.b)) linkedTo.get(link.b).add(link.a);
+    }
+    const position = new Map(file.records.map((record, index) => [record.id, [index, record]]));
+    const byReference = grouped(orders, item => core.ref(item.fields.orderId));
     for (const order of orders) {
-      const linked = new Set(assessed.links.filter(link => link.confidence === 'Matched' && (link.a === order.id || link.b === order.id)).map(link => link.a === order.id ? link.b : link.a));
-      const quotes = file.records.filter(record => record.type === 'quote' && linked.has(record.id));
+      const quotes = [...linkedTo.get(order.id)].map(id => position.get(id)).filter(entry => entry?.[1].type === 'quote').sort((a, b) => a[0] - b[0]).map(entry => entry[1]);
       if (quotes.length < 2) continue;
-      const lines = orders.filter(item => core.ref(item.fields.orderId) === core.ref(order.fields.orderId));
+      const lines = byReference.get(core.ref(order.fields.orderId));
       const result = attempt(() => sourcing.solve(order, quotes, specs.get(core.ref(order.fields.sku)),
         { quantity: order.fields.quantity, start: today(), limit: 3, allowUnspecifiedSku: lines.length === 1 }), null);
       if (result?.saving > 0) found.push({ order, cents: result.saving, currency: result.best.cost.currency, best: result.best, single: result.single });
@@ -163,14 +184,15 @@
 
   // ---------------------------------------------------------------- Prices and margins
   function unitQuote(quote) {
-    const unit = cents(quote.fields.unitPrice), fees = cents(quote.fields.fees) ?? 0;
+    const unit = core.unitAmount(quote.fields.unitPrice), fees = cents(quote.fields.fees) ?? 0;
     return unit === null ? null : { unit, fees, currency: core.currencyOf(quote.fields) };
   }
 
   function prices(file) {
     const quotes = file.records.filter(record => record.type === 'quote');
     const orders = file.records.filter(record => record.type === 'order');
-    const findQuote = (quoteId, supplier, sku) => quotes.find(record => core.ref(record.fields.quoteId) === core.ref(quoteId) &&
+    const quotesByNumber = grouped(quotes, record => core.ref(record.fields.quoteId));
+    const findQuote = (quoteId, supplier, sku) => (quotesByNumber.get(core.ref(quoteId)) ?? []).find(record => core.ref(record.fields.quoteId) === core.ref(quoteId) &&
       (!supplier || core.supplierKey(record.fields.supplier) === core.supplierKey(supplier)) && (!sku || !record.fields.sku || core.ref(record.fields.sku) === core.ref(sku)));
     const billed = [];
     for (const invoice of file.records.filter(record => record.type === 'invoice')) {
@@ -180,7 +202,7 @@
         if (!quantity || subtotal === null || !f.sku) continue;
         const quote = f.quoteId ? findQuote(f.quoteId, f.supplier, f.sku) : null;
         const terms = quote && unitQuote(quote);
-        const quoted = terms ? terms.unit * quantity + terms.fees : null;
+        const quoted = terms ? core.priceFor(terms.unit, quantity * 1000) + terms.fees : null;
         billed.push({ invoice, orderId: f.orderId ?? '', sku: f.sku, supplier: f.supplier, quantity, subtotal, perUnit: subtotal / quantity, quote, quoted,
           diff: quoted === null ? null : subtotal - quoted, pct: quoted ? (subtotal - quoted) / quoted * 100 : null, currency: core.currencyOf(f) });
       }
@@ -202,11 +224,13 @@
       return { ...item, quotes: sorted, low, lowest, high, spread: sorted.length > 1 && lowest.unit ? (high.unit - lowest.unit) / lowest.unit * 100 : 0 };
     }).sort((a, b) => b.spread - a.spread || a.sku.localeCompare(b.sku));
     const plans = new Map(savings(file).map(item => [item.order.id, item]));
+    const lineKey = (orderId, sku) => `${core.ref(orderId)}|${core.ref(sku)}`;
+    const billedByLine = grouped(billed, item => lineKey(item.orderId, item.sku));
     const margins = orders.map(order => {
-      const quantity = core.integer(order.fields.quantity), unit = cents(order.fields.unitPrice);
+      const quantity = core.integer(order.fields.quantity), unit = core.unitAmount(order.fields.unitPrice);
       if (!quantity || unit === null) return null;
-      const sell = unit * quantity;
-      const lines = billed.filter(item => core.ref(item.orderId) === core.ref(order.fields.orderId) && core.ref(item.sku) === core.ref(order.fields.sku));
+      const sell = core.priceFor(unit, quantity * 1000);
+      const lines = billedByLine.get(lineKey(order.fields.orderId, order.fields.sku)) ?? [];
       let cost = null, basis = '', costQuantity = quantity;
       if (lines.length) {
         const units = lines.reduce((total, item) => total + item.quantity, 0);
@@ -219,7 +243,7 @@
       } else {
         const options = (bySku.get(core.ref(order.fields.sku))?.quotes ?? []).filter(item => item.quote.fields.orderId ? core.ref(item.quote.fields.orderId) === core.ref(order.fields.orderId) : true);
         const usable = options.filter(item => item.available === null || item.available >= quantity);
-        const pick = (usable.length ? usable : options).map(item => ({ item, total: item.unit * quantity + item.fees })).sort((a, b) => a.total - b.total)[0];
+        const pick = (usable.length ? usable : options).map(item => ({ item, total: core.priceFor(item.unit, quantity * 1000) + item.fees })).sort((a, b) => a.total - b.total)[0];
         if (pick) { cost = pick.total; basis = `Quote ${pick.item.quote.label} (${pick.item.supplier})`; }
       }
       if (cost === null) return null;
@@ -230,7 +254,7 @@
   }
 
   // ---------------------------------------------------------------- Supplier follow-ups (English and Hindi)
-  const fmt = (value, currency = 'INR') => value === null || value === undefined ? 'Unavailable'
+  const fmt = (value, currency = 'INR') => value === null || value === undefined ? 'Unavailable' : !currency ? core.money(value, currency)
     : new Intl.NumberFormat('en-IN', { style: 'currency', currency, minimumFractionDigits: value % 100 ? 2 : 0, maximumFractionDigits: 2 }).format(value / 100);
   const day = value => {
     const match = String(value ?? '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -317,7 +341,7 @@
         if (billed !== null && accepted !== null) Object.assign(values, { inv: invoices.map(item => item.label).join(', ') || values.inv, billed, accepted, gap: Math.round((billed - accepted) * 1000) / 1000 });
       } else if (issue.kind === 'quote-variance') {
         const terms = quote && unitQuote(quote), quantity = core.integer(invoice?.fields.quantity), subtotal = cents(invoice?.fields.subtotal);
-        if (terms && quantity && subtotal !== null) Object.assign(values, { billed: fmt(subtotal), quoted: fmt(terms.unit * quantity + terms.fees) });
+        if (terms && quantity && subtotal !== null) Object.assign(values, { billed: fmt(subtotal), quoted: fmt(core.priceFor(terms.unit, quantity * 1000) + terms.fees) });
       } else if (issue.kind === 'receipt-rejected') {
         const accepted = core.integer(receipt?.fields.accepted) ?? 0, rejected = core.integer(receipt?.fields.rejected);
         if (rejected) Object.assign(values, { receipt: receipt.label, rejected, total: accepted + rejected, po: receipt.fields.orderId ?? values.po, sku: receipt.fields.sku ?? values.sku });

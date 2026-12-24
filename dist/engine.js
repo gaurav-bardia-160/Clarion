@@ -2,7 +2,7 @@
   'use strict';
 
   const money = value => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2, minimumFractionDigits: 0 }).format(value);
-  const clean = value => value.trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const clean = value => value.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
   const compact = value => clean(value).replace(/ /g, '');
   const lines = text => text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   const regexp = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -79,6 +79,9 @@
       return match ? match[1].replace(/,/g, '') : value;
     };
     for (const key of ['Subtotal', 'Tax', 'Invoice total']) if (values[key]) values[key] = amountText(values[key]);
+    const names = { Supplier: 'supplier', 'Invoice number': 'invoiceId', 'Invoice date': 'date', 'Purchase order': 'orderId', Subtotal: 'subtotal', Tax: 'tax', 'Invoice total': 'total' };
+    const layout = globalThis.ClarionBillLayout?.merge(Object.fromEntries(Object.entries(names).map(([label, key]) => [key, values[label]])), source, { extra: false });
+    if (layout) for (const [label, key] of Object.entries(names)) values[label] = layout[key] ?? '';
     return values;
   }
 
@@ -97,8 +100,10 @@
     const [subtotal, tax, total] = amounts;
     if (amounts.every(Number.isFinite)) {
       const expected = subtotal + tax;
-      findings.push(Math.abs(expected - total) > 0.010001
-        ? finding(`Total is off by ${money(Math.abs(expected - total))}`, `Subtotal plus tax equals ${money(expected)}. The invoice says ${money(total)}.`)
+      // Rupee bills are normally rounded to a whole rupee.
+      const rounded = Math.abs(expected - total) > 0.010001 && Math.abs(expected - total) < 1 && Number.isInteger(total);
+      findings.push(rounded ? finding('Amounts reconcile', `${money(subtotal)} subtotal plus ${money(tax)} tax equals ${money(expected)}, rounded to ${money(total)}.`, 'ok')
+        : Math.abs(expected - total) > 0.010001 ? finding(`Total is off by ${money(Math.abs(expected - total))}`, `Subtotal plus tax equals ${money(expected)}. The invoice says ${money(total)}.`)
         : finding('Amounts reconcile', `${money(subtotal)} subtotal plus ${money(tax)} tax equals ${money(total)}.`, 'ok'));
     }
     const fields = Object.values(values).filter(Boolean).length;
@@ -176,11 +181,12 @@
       const sameVendor = incomingVendor !== '' && incomingVendor === ledgerVendor;
       const similarVendor = oneEditApart(incomingVendor, ledgerVendor);
       const sameId = compact(id) !== '' && compact(reference) === compact(id);
+      const likeId = !sameId && globalThis.RelayImpact.similarNumber(reference, id);
       const sameAmount = Math.abs(total - number(amount)) < 0.01;
       const entryDate = date(dateText ?? '');
       const closeDate = issued !== null && entryDate !== null && Math.abs(issued - entryDate) <= 3 * 86400000;
-      const reasons = [sameVendor && 'supplier', similarVendor && 'similar supplier spelling', sameId && 'invoice number', sameAmount && 'amount', closeDate && 'date within 3 days'].filter(Boolean);
-      const rank = sameVendor && sameId ? 2 : sameAmount && closeDate && (sameVendor || (similarVendor && sameId)) ? 1 : 0;
+      const reasons = [sameVendor && 'supplier', similarVendor && 'similar supplier spelling', sameId && 'invoice number', likeId && 'similar invoice number', sameAmount && 'amount', closeDate && 'date within 3 days'].filter(Boolean);
+      const rank = sameVendor && sameId ? 2 : sameAmount && closeDate && (sameVendor || (similarVendor && sameId)) || sameAmount && sameVendor && likeId ? 1 : 0;
       return { name, reference, amount: number(amount), payment: payment || 'Unknown', reasons, rank };
     }).filter(item => item.rank).sort((a, b) => b.rank - a.rank || b.reasons.length - a.reasons.length);
     const paid = candidates.find(item => item.rank === 2 && item.reasons.includes('amount') && clean(item.payment) === 'paid');
