@@ -1,0 +1,11 @@
+GitHub accepts up to 100 files at a time, so the missing files are in parts.
+
+1. Unzip this file.
+2. Open https://github.com/gaurav-bardia-160/Clarion/upload/main
+3. Open "Part 1". Select every folder inside it and drag them onto the page.
+   Drag the folders themselves (dist, tests), not the files inside them.
+4. Wait for all files to finish loading, then press "Commit changes".
+5. Do the same with each other part, one at a time.
+
+When you finish, the repo should show a "dist" folder and a "tests" folder
+next to the files that are already there. Do not delete anything.
