@@ -1,6 +1,5 @@
 /build/
 /outputs/
-/Clarion-Automation-Offline.exe
 /node_modules/
 /tests/*.png
 /tests/business-unseen.xlsx

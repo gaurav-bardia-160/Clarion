@@ -32,7 +32,7 @@ Clarion is an offline Windows workspace for order extraction, supplier quote com
 
 ## Run Clarion
 
-1. Get `Clarion-Automation-Offline.exe`. Either [build it from source](#build-from-source), or sign in to GitHub, open a passing run of [Windows build and test](https://github.com/gaurav-bardia-160/Clarion/actions/workflows/windows.yml), and download `Clarion-Automation-Offline` under Artifacts. Unzip the download and open the executable. The app is not code-signed, so Windows may show a SmartScreen warning. Quit any older Relay or Clarion instance from the Windows tray first.
+1. Download [Clarion-Automation-Offline.exe](Clarion-Automation-Offline.exe?raw=true) and open it. You can also [build it from source](#build-from-source). The app is not code-signed, so Windows may show a SmartScreen warning. Quit any older Relay or Clarion instance from the Windows tray first.
 2. In Chrome, open **Automation** and choose a local intake folder. Clarion checks it about every 30 seconds while the tab is open.
 3. Enable automatic saving if you want Clarion to save clear new routine records. Financial records, specifications, revisions, and uncertain imports stay in review. Proposed supplier plans require sign-off.
 
@@ -95,7 +95,7 @@ Open PowerShell at the repository root on Windows. The build uses the Windows .N
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-The app is saved as `Clarion-Automation-Offline.exe` at the top of the project folder, where the tests look for it. Pass `-Destination` to save it elsewhere. The `.exe` is not committed.
+The app is saved as `Clarion-Automation-Offline.exe` at the top of the project folder, where the tests look for it. Pass `-Destination` to save it elsewhere. The repository includes a built copy, so rebuild, test and commit it again after changing the app.
 
 - `Clarion.cs` contains the Windows launcher and local file server.
 - `dist/` contains the browser UI, business rules, import logic, automation, and offline vendor assets with their license notices.
