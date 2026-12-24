@@ -53,11 +53,11 @@
   }
 
   function evidence(entry, enabled) {
-    const { input = {}, analysis = {} } = entry;
+    const input = entry?.input ?? {}, analysis = entry?.analysis ?? {};
     const reasons = [];
     if (analysis.error) return [analysis.error];
     if (!analysis.candidates?.length) return ['No business records were extracted.'];
-    if (input.truncated || analysis.truncated || entry.truncated || (input.text?.length ?? 0) > 1300000 || analysis.notes?.some(note => /^only the first\b/i.test(note))) {
+    if (input.truncated || analysis.truncated || entry?.truncated || (input.text?.length ?? 0) > 1300000 || analysis.notes?.some(note => /^only the first\b/i.test(note))) {
       reasons.push('The source was only partly read. Split it into smaller inputs before using these rows.');
     }
     const image = /\.(?:png|jpg|jpeg|webp)$/i.test(input.name ?? '');
@@ -105,10 +105,11 @@
     const manualLineGroups = new Set();
     const markGroup = row => { if (row.group && row.reasons.length) manualLineGroups.add(row.group); };
     for (const batch of batches) {
-      for (const candidate of batch.entry.analysis?.candidates ?? []) {
-        const record = candidate.record;
+      for (const candidate of batch.entry?.analysis?.candidates ?? []) {
+        const record = candidate?.record;
+        if (!record?.fields || !core.types[record.type]) { batch.reasons.push('A row in this file could not be read.'); continue; }
         const reasons = [...batch.reasons];
-        const fieldsMissing = candidate.missing ?? (core.types[record.type] ? core.missing(record.type, record.fields) : []);
+        const fieldsMissing = candidate.missing ?? core.missing(record.type, record.fields);
         const existing = current.get(record.identity ?? record.id) ?? current.get(record.id);
         const group = lineGroup(record);
         if (existing && !fieldsMissing.length && !reasons.length && sameFields(existing.fields, record.fields)) {
@@ -116,6 +117,7 @@
           continue;
         }
         if (fieldsMissing.length) reasons.push(`Verify missing fields: ${fieldsMissing.map(key => core.fieldLabels[key] ?? key).join(', ')}.`);
+        reasons.push(...core.problems(record.type, record.fields), ...core.gaps(record.type, record.fields));
         if (existing) reasons.push('A record with this reference already exists. A reviewer must decide whether to update it.');
         else if (group && currentLines.has(group)) reasons.push('This document adds a line to an existing order or quote. Verify the change.');
         if (!existing && ['listing', 'packaging'].includes(record.type) && ['barcode', 'title'].some(field => unidentified.has(looseRef(record, field)))) {
@@ -172,7 +174,7 @@
       batch.review = rows.length || Number(Boolean(batch.reasons.length && !batch.rows.length && !batch.unchanged));
       if (batch.review) {
         const reasons = [...new Set([...batch.reasons, ...rows.flatMap(row => row.automationReasons)])];
-        review.push({ ...batch.entry, analysis: { ...batch.entry.analysis, candidates: rows }, reasons });
+        review.push({ ...batch.entry, analysis: { ...batch.entry?.analysis, candidates: rows }, reasons });
       }
     }
     const outcomes = batches.map(({ index, saved, review: count, unchanged }) => ({ index, saved, review: count, unchanged }));

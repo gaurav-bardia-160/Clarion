@@ -32,6 +32,15 @@
     try { globalThis.localStorage.setItem(STORE, JSON.stringify(saved)); return true; } catch { return false; }
   }
 
+  // Used by backup and restore. GSTR-2B rows are left out: download them from the portal again.
+  const settings = () => ({ profile: saved.profile, ledgers: saved.ledgers, language: saved.language });
+  function restoreSettings(value) {
+    saved.profile = { gstin: gst.normalizeGstin(value.profile.gstin), businessName: value.profile.businessName };
+    saved.ledgers = Object.fromEntries(Object.keys(tally.DEFAULT_LEDGERS).map(key => [key, value.ledgers[key] || tally.DEFAULT_LEDGERS[key]]));
+    saved.language = value.language;
+    return persist();
+  }
+
   const view = { mode: null, answer: null, asking: false, question: '', inspection: null, einvoiceError: '', einvoiceBusy: false, b2bError: '',
     open: '', supplier: '', sampleB2b: null, notice: '', tallyNotice: '', gstTab: 'checks' };
   const reconcileCache = new WeakMap();
@@ -266,6 +275,7 @@
     return `${view.b2bError ? ui.info(view.b2bError, 'warn') : ''}${view.notice ? ui.info(view.notice) : ''}
       <section class="panel business-panel"><div class="panel-heading"><h2>Your registration</h2></div><div class="business-body">${settings}</div></section>
       <section class="panel business-panel"><div class="panel-heading"><h2>GSTR-2B match</h2>${result ? go(ui, 'Draft supplier reminders', 'reminders') : ''}</div><div class="business-body">${loader}${summary}
+        ${(b2b?.notes ?? []).map(note => ui.info(note, 'warn')).join('')}
         ${matchRows.length ? table(esc, ['Invoice', 'Supplier', 'GST in books', 'GST in 2B', 'Status', 'What to do'], matchRows) : ''}
         ${extraRows.length ? `<h3 class="record-subheading">In GSTR-2B but not in your books</h3><p class="muted-copy">Credit you can claim once the invoice is recorded.</p>${table(esc, ['Invoice', 'Supplier', 'GSTIN', 'Date', 'GST'], extraRows)}` : ''}</div></section>
       <section class="panel business-panel"><div class="panel-heading"><h2>Invoice checks</h2></div><div class="business-body">
@@ -276,7 +286,7 @@
   // ------------------------------------------------------------------ E-invoice reader
   function einvoiceTab(file, ctx) {
     const { ui } = ctx, { esc, badge, button } = ui;
-    const head = '<p class="tab-intro">Read the QR code on a GST e-invoice to confirm the seller, buyer, value and IRN, then add it to your records.</p>';
+    const head = '<p class="tab-intro">Read the QR code on a GST e-invoice to see the seller, buyer, value and IRN, then add it to your records. Clarion cannot tell a real code from a forged one, so check the IRN on the GST portal.</p>';
     const r = view.inspection;
     const input = `<section class="panel business-panel"><div class="business-body einvoice-inputs">
       <label class="drop-zone" for="g-einvoice-file"><strong>Choose a photo or PDF of the e-invoice</strong><span>The QR code is read on this computer. PNG, JPG, WebP or PDF up to 15 MB.</span>
@@ -292,7 +302,7 @@
       ['Main HSN code', esc(f.hsn || 'Not given')], ['IRN', `<span class="mono irn">${esc(f.irn || 'Not given')}</span>`],
       ['IRN date', esc(r.irnDate ? r.irnDate.replace(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}).*$/, (all, date, time) => `${day(date)}, ${time}`) : 'Not given')]];
     const match = r.comparison;
-    const action = match
+    const action = r.blockers.length ? `${ui.info('This cannot be saved as an invoice. See the reasons above.', 'warn')}` : match
       ? (match.differences.length ? `${ui.info(`Saved invoice ${match.record.label} differs from the e-invoice.`, 'warn')}<ul class="plain-list">${match.differences.map(text => `<li>${esc(text)}</li>`).join('')}</ul>` : `<p class="match-line">${badge('Matches your records', 'green')} Invoice ${esc(match.record.label)} has the same value${match.record.fields.supplierGstin ? ' and GSTIN' : ''}.</p>`)
         + (match.record.fields.irn === f.irn ? '' : `<form class="business-form einvoice-save" data-business-form="g-einvoice-save"><input type="hidden" name="mode" value="merge"><button class="button button-dark button-small" type="submit">Add IRN and GSTIN to ${esc(match.record.label)}</button></form>`)
       : `<form class="business-form einvoice-save" data-business-form="g-einvoice-save"><input type="hidden" name="mode" value="new"><p class="muted-copy">${esc(f.invoiceId)} is not in your records yet.</p>
@@ -302,7 +312,7 @@
           <p class="muted-copy">The QR code carries the total only. Add the taxable value and GST from the printed invoice to check rates and export to Tally.</p>
           <button class="button button-dark button-small" type="submit">Save as a new invoice</button></form>`;
     return `${head}${view.einvoiceError ? ui.info(view.einvoiceError, 'warn') : ''}${view.notice ? ui.info(view.notice) : ''}${input}
-      <section class="panel business-panel" aria-labelledby="einvoice-title"><div class="panel-heading"><h2 id="einvoice-title">${esc(f.invoiceId || 'E-invoice')}${r.supplier ? ` from ${esc(r.supplier)}` : ''}</h2>${button('Clear', 'g-einvoice-clear')}</div>
+      <section class="panel business-panel" aria-labelledby="einvoice-title"><div class="panel-heading"><h2 id="einvoice-title">${esc(f.invoiceId || 'E-invoice')}${r.supplier ? ` from ${esc(r.supplier)}` : ''} ${badge('Not verified', 'amber')}</h2>${button('Close e-invoice', 'g-einvoice-clear')}</div>
       <div class="business-body einvoice-result"><dl class="field-list">${rows.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${value}</dd></div>`).join('')}</dl>
         <div><ul class="check-list">${r.checks.map(item => `<li class="check-${item.state}">${esc(item.text)}</li>`).join('')}</ul>${action}</div></div></section>`;
   }
@@ -347,7 +357,7 @@
       const { lines, problems } = tally.voucherLines(invoice, ledgers, profile);
       const ready = !problems.length;
       const tax = lines.filter(line => !line.party && line.ledger !== (ledgers.purchase || 'Purchase Accounts') && line.ledger !== (ledgers.roundOff || 'Round Off')).reduce((total, line) => total - line.amount, 0);
-      return `<tr><td><input type="checkbox" name="invoice" value="${esc(invoice.id)}" id="tally-${esc(invoice.id)}" ${ready && status !== 'Held' ? 'checked' : ''} ${ready ? '' : 'disabled'} aria-label="Export ${esc(invoice.label)}"></td>
+      return `<tr><td><input type="checkbox" name="invoice" value="${esc(invoice.id)}" id="tally-${esc(invoice.id)}" ${ready && status === 'Approved' ? 'checked' : ''} ${ready ? '' : 'disabled'} aria-label="Export ${esc(invoice.label)}"></td>
         <th scope="row"><label for="tally-${esc(invoice.id)}">${esc(invoice.label)}</label></th><td>${esc(invoice.fields.supplier ?? '')}</td><td>${esc(day(invoice.fields.date))}</td>
         <td>${ready ? num(esc, fmt(-lines.find(line => line.ledger === (ledgers.purchase || 'Purchase Accounts')).amount)) : 'Not set'}</td><td>${ready ? num(esc, fmt(tax)) : 'Not set'}</td><td>${invoice.fields.total ? num(esc, fmt(core.amount(invoice.fields.total))) : 'Not set'}</td>
         <td>${badge(status, tone[status])}</td><td>${ready ? `<small>${esc(lines.filter(line => !line.party).map(line => line.ledger).join(', '))}</small>` : `<small class="problem">${esc(problems.join(' '))}</small>`}</td></tr>`;
@@ -357,7 +367,7 @@
       <form data-business-form="g-tally" class="tally-form"><div class="table-wrap" tabindex="0"><table><thead><tr><th scope="col"><span class="sr-only">Include</span></th><th scope="col">Invoice</th><th scope="col">Supplier</th><th scope="col">Date</th>
         <th scope="col">Taxable</th><th scope="col">GST</th><th scope="col">Total</th><th scope="col">Review</th><th scope="col">Debited to</th></tr></thead><tbody>${rows}</tbody></table></div>
         <div class="draft-actions"><button class="button button-dark button-small" type="submit" name="format" value="xml">Download Tally XML</button><button class="button button-outline button-small" type="submit" name="format" value="csv">Download purchase register (CSV)</button></div>
-        <p class="muted-copy">Held invoices start unselected. Invoices that are not approved in Invoice verification can still be exported; check them in Tally before posting.</p></form></div></section>
+        <p class="muted-copy">Only invoices approved in Invoice verification start selected. Tick any other invoice yourself if you want to export it before approval.</p></form></div></section>
       <div class="business-columns"><section class="panel business-panel"><div class="panel-heading"><h2>Ledger names</h2></div><div class="business-body">${settings}</div></section>
       <section class="panel business-panel"><div class="panel-heading"><h2>Import into Tally Prime</h2></div><div class="business-body"><ol class="plain-list steps">
         <li>Create the supplier, purchase and input GST ledgers in Tally if they do not exist. Names must match exactly.</li>
@@ -485,7 +495,7 @@
     if (parsed.gstin && profile.gstin && parsed.gstin !== gst.normalizeGstin(profile.gstin)) {
       view.b2bError = `This GSTR-2B belongs to ${parsed.gstin}, not your GSTIN ${gst.normalizeGstin(profile.gstin)}.`; ctx.refresh(); return;
     }
-    saved.b2b = { rows: parsed.rows, period: parsed.period, gstin: parsed.gstin, name, loadedAt: new Date().toISOString() };
+    saved.b2b = { rows: parsed.rows, notes: parsed.notes, period: parsed.period, gstin: parsed.gstin, name, loadedAt: new Date().toISOString() };
     if (!persist()) view.b2bError = 'GSTR-2B is matched for this session but is too large to keep in this browser.';
     else view.b2bError = '';
     view.notice = `${parsed.rows.length} invoices loaded from ${name}.`;
@@ -510,7 +520,7 @@
       case 'g-einvoice-text': void readEInvoice(values.qr ?? '', ctx); return true;
       case 'g-einvoice-save': {
         const r = view.inspection;
-        if (!r) return true;
+        if (!r || r.blockers.length) return true;
         const f = r.fields;
         if (values.mode === 'merge' && r.comparison) {
           const existing = r.comparison.record;
@@ -573,5 +583,5 @@
     return false;
   }
 
-  globalThis.ClarionGrowth = Object.freeze({ VIEWS, render, section, overview, click, submit, onChange, reportText });
+  globalThis.ClarionGrowth = Object.freeze({ VIEWS, settings, restoreSettings, render, section, overview, click, submit, onChange, reportText });
 })();

@@ -14,23 +14,11 @@
   const fieldMap = text => Object.fromEntries(lines(text).map(line => line.match(/^(.+?)\s*[:=]\s*(.+)$/)).filter(Boolean).map(([, key, value]) => [clean(key), value.trim()]));
   const read = (map, ...keys) => keys.map(key => map[clean(key)]).find(Boolean) ?? '';
   const csv = text => lines(text).map(line => {
-    const quoted = /(?:^|,)(?:"((?:[^"]|"")*)"|([^,]*))/g;
+    const quoted = /(?:^|,)(?:[ \t]*"((?:[^"]|"")*)"[ \t]*(?=,|$)|([^,]*))/g;
     return Array.from(line.matchAll(quoted), ([, cell, plain]) => (cell?.replace(/""/g, '"') ?? plain).trim());
   });
-  const date = text => {
-    const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    const dmy = text.match(/^(\d{1,2})[/. -](\d{1,2})[/. -](\d{2,4})$/);
-    const named = text.match(/^(\d{1,2})(?:st|nd|rd|th)?[ /.\-]+([a-z]{3,9})[ ,./\-]+(\d{2,4})$/i);
-    const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-    const namedMonth = named ? months.indexOf(named[2].toLowerCase().slice(0, 3)) + 1 : 0;
-    const dayFirst = dmy ?? (namedMonth ? [null, named[1], String(namedMonth), named[3]] : null);
-    if (!iso && !dayFirst) return null;
-    const fullYear = value => value.length === 2 ? String(Number(value) < 70 ? 2000 + Number(value) : 1900 + Number(value)) : value;
-    const [, year, month, day] = iso ?? [null, fullYear(dayFirst[3]), dayFirst[2].padStart(2, '0'), dayFirst[1].padStart(2, '0')];
-    const key = `${year}-${month}-${day}`;
-    const parsed = new Date(`${key}T00:00:00Z`);
-    return !Number.isNaN(+parsed) && parsed.toISOString().startsWith(key) ? +parsed : null;
-  };
+  // One date reader for the whole app; see RelayImpact.date.
+  const date = text => globalThis.RelayImpact.date(text);
   const table = (columns, rows) => ({ columns, rows });
   const finding = (title, detail, tone = 'warn') => ({ title, detail, tone });
   const result = (title, summary, findings, data, metrics = []) => ({ title, summary, findings, data, metrics,
@@ -49,7 +37,15 @@
   const invoiceLabels = Object.values(invoiceKeys).flat().sort((a, b) => b.length - a.length).map(regexp).join('|');
   const invoicePattern = new RegExp(`(?:^|[|\\t]| {2,})\\s*(${invoiceLabels})(?=[\\s:#.=-]|$)\\s*[.:#=–-]*\\s*`, 'gi');
 
-  function readInvoice(text) {
+  // Some bills print the taxable value, each tax and the total on one line. Put every amount on its own line so none is read as another.
+  // "CGST and SGST 180" and "CGST + SGST 180" name one combined amount and stay together.
+  const taxLabel = /(?<!\b(?:CGST|SGST|UTGST|IGST)[ \t]*(?:[+&/,]|and\b)[ \t]*)\b(?:CGST|SGST|UTGST|IGST|(?:grand |invoice )?total(?! *(?:tax|gst)))\b(?=[^A-Za-z\n]*(?:(?:INR|Rs\.?)[ \t]*)?\d)/gi;
+  const separateTaxes = text => String(text ?? '').split(/\r?\n/).map(line =>
+    /\b(?:CGST|SGST|UTGST|IGST)\b/i.test(line) && !/^[^|]*\|[^|]*\|/.test(line)
+      ? line.replace(taxLabel, (label, at) => line.slice(0, at).trim() ? `\n${label}` : label).split('\n').map(part => part.replace(/[ \t,;|+&(]+$/, '').replace(/^([^(]*)\)$/, '$1').replace(/(\d)\.$/, '$1')).join('\n') : line).join('\n');
+
+  function readInvoice(source) {
+    const text = separateTaxes(source);
     const map = fieldMap(text);
     for (const line of lines(text)) {
       const markers = Array.from(line.matchAll(invoicePattern));
@@ -339,5 +335,5 @@
   }
 
   const tools = { invoice, quotes, duplicate, compatibility: args => compare(args, 'compatibility'), orders, listing: args => compare(args, 'listing'), packaging: args => compare(args, 'packaging') };
-  globalThis.RelayEngine = Object.freeze({ run: (id, values) => tools[id](values), readInvoice, compareValue });
+  globalThis.RelayEngine = Object.freeze({ run: (id, values) => tools[id](values), readInvoice, separateTaxes, compareValue });
 })();

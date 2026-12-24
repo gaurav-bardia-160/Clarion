@@ -1,4 +1,4 @@
-const { createReadStream } = require('node:fs');
+const { createReadStream, readFileSync } = require('node:fs');
 const { stat } = require('node:fs/promises');
 const { createServer } = require('node:http');
 const { extname, resolve, sep } = require('node:path');
@@ -11,7 +11,12 @@ const types = {
   '.txt': 'text/plain; charset=utf-8', '.wasm': 'application/wasm', '.png': 'image/png', '.woff2': 'font/woff2'
 };
 
+// The same content policy as the Windows app, read from its source so the two cannot drift apart.
+const policy = readFileSync(resolve(__dirname, 'Clarion.cs'), 'utf8').match(/ContentPolicy = "([^"]+)"/)[1];
+
 const server = createServer(async (request, response) => {
+  // A web page that points its own domain at this computer must not be served the app.
+  if (request.headers.host !== `127.0.0.1:${server.address().port}`) { response.writeHead(403).end(); return; }
   try {
     const pathname = decodeURIComponent(new URL(request.url, 'http://127.0.0.1').pathname);
     const path = resolve(root, pathname === '/' ? './index.html' : `.${pathname}`);
@@ -22,6 +27,8 @@ const server = createServer(async (request, response) => {
       'Content-Type': types[extname(path)] ?? 'application/octet-stream',
       'Content-Length': info.size,
       'X-Content-Type-Options': 'nosniff',
+      'Cross-Origin-Resource-Policy': 'same-origin',
+      'Content-Security-Policy': policy,
       'Cache-Control': 'no-store'
     });
     if (request.method === 'HEAD') response.end();

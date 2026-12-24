@@ -11,6 +11,7 @@
   const firewall = globalThis.RelayFirewall;
   const verification = globalThis.RelayVerification;
   const commitments = globalThis.RelayCommitments;
+  const backup = globalThis.ClarionBackup;
   const views = { 'my-work': 'My work', desk: 'Order desk', impact: 'Business impact', actions: 'Action queue', handover: 'Shift handover', guides: 'Problem guides',
     intake: 'Universal import', records: 'Business records', planning: 'Scenario planning', verification: 'Invoice verification',
     commitments: 'Commitments', suppliers: 'Supplier evidence', ...(globalThis.ClarionGrowth?.VIEWS ?? {}) };
@@ -61,6 +62,13 @@
     } catch { /* The current view remains usable. */ }
   };
 
+  // Ask the browser not to clear the saved records when the disk is low. Asked once per visit, after something was saved.
+  async function protectStorage() {
+    if (state.storage !== undefined) return;
+    state.storage = null;
+    try { state.storage = await navigator.storage.persisted() || await navigator.storage.persist(); } catch { state.storage = false; }
+  }
+
   async function commit(transform, success) {
     if (state.busy) return;
     const mode = state.mode;
@@ -73,7 +81,7 @@
       let before;
       const apply = file => { before = file; return transform(file); };
       if (mode === 'example') state.sample = apply(state.sample);
-      else { state.data = await memory.write('work', apply); channel?.postMessage('updated'); }
+      else { state.data = await memory.write('work', apply); channel?.postMessage('updated'); void protectStorage(); }
       success?.(before, mode === 'example' ? state.sample : state.data);
       if (state.notice) announce(state.notice);
     } catch (error) {
@@ -195,9 +203,18 @@
       ${audit.length ? `<details class="record-revisions"><summary>Action history</summary><ul class="plain-list">${audit.join('')}</ul></details>` : ''}</div></details>`;
   }
 
+  // Problems are worked out on the record as it would be saved, so a sheet that only adds HSN codes to saved invoices still imports.
+  function importProblems(item, existing = recordIdentities(data())) {
+    const saved = existing.get(item.record.identity ?? item.record.id);
+    const fields = saved ? { ...saved.fields, ...item.record.fields } : item.record.fields;
+    const problems = core.problems(item.record.type, fields);
+    return { blocked: core.blocksImport(item.record.type) && problems.length > 0, notes: [...problems, ...core.gaps(item.record.type, fields)] };
+  }
+  const savable = (item, existing) => item.included && !item.missing.length && !importProblems(item, existing).blocked;
+
   function previewChanges(staged) {
-    const file = data();
-    const valid = staged.flatMap(doc => doc.analysis?.candidates ?? []).filter(item => item.included && !item.missing.length).map(item => item.record);
+    const file = data(), existing = recordIdentities(file);
+    const valid = staged.flatMap(doc => doc.analysis?.candidates ?? []).filter(item => savable(item, existing)).map(item => item.record);
     if (!valid.length) return null;
     try { return memory.effect(file, memory.save(file, valid), valid.map(item => item.id)); } catch { return null; }
   }
@@ -206,10 +223,10 @@
     const existing = recordIdentities(data());
     state.importSnapshot = existing;
     const review = previewChanges(state.staged);
-    const ready = state.staged.flatMap(doc => doc.analysis?.candidates ?? []).filter(item => item.included && !item.missing.length).length;
+    const ready = state.staged.flatMap(doc => doc.analysis?.candidates ?? []).filter(item => savable(item, existing)).length;
     return `${headline('Universal import', 'Add business records from PDFs, images, spreadsheets, or pasted text.')}
       <section class="panel business-panel"><div class="panel-heading"><h2>Import files or text</h2></div><div class="business-body intake-inputs"><label class="intake-drop" id="intake-drop"><strong>Drop or choose files</strong><span>PDF, PNG, JPG, WebP, XLSX, CSV, TSV, or TXT</span><input type="file" id="intake-files" multiple aria-label="Choose business files" accept=".pdf,.png,.jpg,.jpeg,.webp,.xlsx,.csv,.tsv,.txt" ${state.busy ? 'disabled' : ''}></label><form class="business-form intake-paste" data-business-form="paste"><label>Paste text<textarea name="text" rows="5" maxlength="1300000" placeholder="Paste an order, invoice, table, or notes…" required></textarea></label><button class="button button-outline button-small" ${state.busy ? 'disabled' : ''}>Analyse text</button></form></div></section>
-      ${state.staged.length ? `<section class="panel business-panel"><div class="panel-heading"><h2>Review extracted records</h2>${button('Clear inbox', 'clear-inbox')}</div><div class="business-body"><p class="muted-copy">Confirm the record type and key fields. Missing required fields stay in this inbox. Saving a specification creates a draft for separate approval.</p>
+      ${state.staged.length ? `<section class="panel business-panel"><div class="panel-heading"><h2>Review extracted records</h2>${button('Clear inbox', 'clear-inbox')}</div><div class="business-body"><p class="muted-copy">Confirm the record type and key fields. Records with missing or unreadable fields stay in this inbox until you correct them. Saving a specification creates a draft for separate approval.</p>
         ${state.staged.map((doc, index) => stagedDocument(doc, index, existing)).join('')}
         ${review ? `<div class="import-impact"><strong>Projected impact of this import</strong><span>${review.affected.length} linked records · ${review.raised.length} new or changed findings · ${review.cleared.length} cleared</span>${review.raised.length ? `<ul class="plain-list">${review.raised.slice(0, 4).map(issue => `<li>${esc(issue.title)}</li>`).join('')}</ul>` : ''}</div>` : ''}
         <button type="button" class="button button-dark" data-business="confirm-import" ${ready && !state.busy ? '' : 'disabled'}>Save ${ready} reviewed record${ready === 1 ? '' : 's'}</button></div></section>` : ''}`;
@@ -225,11 +242,15 @@
       ${result.candidates.map((item, row) => {
         const saved = existing.get(item.record.identity ?? item.record.id);
         const { changes, formats } = saved ? globalThis.RelayRevisions.compare(saved, item.record) : { changes: [], formats: [] };
+        const different = saved ? core.differentDocument(saved, item.record) : '';
+        const { blocked, notes: problems } = importProblems(item, existing);
         const status = item.missing.length ? `Missing ${item.missing.map(key => core.fieldLabels[key]).join(', ')}`
-          : !item.included ? 'Excluded' : changes.length ? 'Updates saved record' : formats.length ? 'Equivalent formats' : saved ? 'Already saved' : 'Ready for review';
-        const color = item.missing.length || changes.length ? 'amber' : item.included && !saved ? 'green' : 'muted';
+          : !item.included ? 'Excluded' : blocked ? 'Fix before saving' : changes.length ? 'Updates saved record' : formats.length ? 'Equivalent formats' : saved ? 'Already saved' : problems.length ? 'Check details' : 'Ready for review';
+        const color = item.missing.length || changes.length || problems.length ? 'amber' : item.included && !saved ? 'green' : 'muted';
         const list = entries => `<ul class="plain-list">${entries.map(entry => `<li>${esc(entry.message)}</li>`).join('')}</ul>`;
-        return `<details class="stage-row" ${state.openStage === `${index}-${row}` ? 'open' : ''}><summary>${esc(item.record.label || `Record ${row + 1}`)} ${badge(status, color)}</summary>
+        return `<details class="stage-row" ${state.openStage === `${index}-${row}` || (item.included && (blocked || different)) ? 'open' : ''}><summary>${esc(item.record.label || `Record ${row + 1}`)} ${badge(status, color)}</summary>
+        ${problems.length ? `<div class="import-impact"><strong>${blocked ? 'Correct these before saving' : 'Check these fields'}</strong><ul class="plain-list">${problems.map(text => `<li>${esc(text)}</li>`).join('')}</ul></div>` : ''}
+        ${different ? info(different, 'warn') : ''}
         ${changes.length ? `<div class="import-impact"><strong>Field changes if saved</strong>${list(changes)}</div>` : ''}
         ${formats.length ? `<details class="record-revisions"><summary>Equivalent values (${formats.length})</summary>${list(formats)}</details>` : ''}
         <form class="business-form edit-form" data-business-form="stage-edit" data-doc="${index}" data-row="${row}"><div class="record-fields">${editFields(result.kind, item.record.fields, `${index}-${row}`)}</div>
@@ -257,7 +278,39 @@
       <section class="panel business-panel"><div class="panel-heading"><h2>Business memory</h2></div><div class="business-body memory-summary"><dl><div><dt>Approved specification baselines</dt><dd>${result.specsBySku.size}</dd></div><div><dt>Suppliers in transaction history</dt><dd>${knownSuppliers.size}</dd></div><div><dt>Recorded review decisions</dt><dd>${file.reviewHistory.length}</dd></div></dl>
         <h3>Recurring confirmed findings</h3>${[...repeats.values()].some(item => item.count > 1) ? `<ul class="plain-list">${[...repeats.values()].filter(item => item.count > 1).sort((a, b) => b.count - a.count).slice(0, 6).map(item => `<li><strong>${esc(item.title)}</strong><br>${esc(item.supplier || 'Across product or order records')} · ${item.count} distinct reviewed occurrences</li>`).join('')}</ul>` : '<p class="muted-copy">Repeated issues appear after reviewers confirm distinct occurrences.</p>'}
         ${file.reviewHistory.length ? `<h3>Latest decisions</h3><ul class="plain-list">${file.reviewHistory.slice(-4).reverse().map(item => `<li>${esc(item.status)} · ${esc(item.title)}<br><small>${esc(item.author)} · ${esc(item.note)}</small></li>`).join('')}</ul>` : ''}</div></section></div>
-      ${state.editing || selected ? recordDetail(file, selected, result) : ''}`;
+      ${state.editing || selected ? recordDetail(file, selected, result) : ''}${backupPanel(file)}`;
+  }
+
+  const backupKey = 'clarion-last-backup-v1';
+  function lastBackup() {
+    try { const at = Date.parse(localStorage.getItem(backupKey) ?? ''); return Number.isFinite(at) ? at : null; } catch { return null; }
+  }
+  function saveBackup(file, name = 'clarion-backup') {
+    const now = new Date();
+    const stamp = `${actions.today()}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
+    const url = URL.createObjectURL(new Blob([backup.create(file, globalThis.ClarionGrowth?.settings())], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url; link.download = `${name}-${stamp}.json`;
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+  function backupPanel(file) {
+    if (state.mode === 'example') return '';
+    const last = lastBackup(), days = last === null ? null : Math.floor((Date.now() - last) / 864e5);
+    const pending = state.restore, plan = pending ? backup.compare(file, pending.workspace) : null;
+    const line = last === null ? 'No backup saved from this browser yet.' : `Last backup: ${new Date(last).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}.`;
+    return `<section class="panel business-panel" id="backup-panel" aria-labelledby="backup-title"><div class="panel-heading"><h2 id="backup-title">Backup</h2></div><div class="business-body">
+      <p class="muted-copy">Your records are kept only in this browser on this computer. Clearing browsing data or changing browser leaves Clarion empty, so save a backup file and keep a copy on another drive.</p>
+      ${file.records.length && (days === null || days > 7) ? info(days === null ? 'No backup saved yet.' : `The last backup is ${days} days old.`, 'warn') : `<p class="muted-copy">${esc(line)}</p>`}
+      <div class="page-actions">${button('Save a backup', 'backup-save', file.records.length ? '' : 'disabled', true)}
+        <label class="button button-outline button-small file-button" for="backup-file">Restore from a backup<input id="backup-file" type="file" accept=".json,application/json" class="sr-only"></label></div>
+      <p class="muted-copy">The file is not encrypted. Anyone who opens it can read your records.</p>
+      ${plan ? `<div class="import-impact"><strong>Replace your records with this backup?</strong>
+        <span>${esc(pending.name)}${pending.created ? `, saved ${esc(new Date(pending.created).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }))}` : ''}</span>
+        <ul class="plain-list"><li>${plan.now} records now, ${plan.backup} in the backup</li><li>${plan.added} added, ${plan.changed} changed, ${plan.removed.length} removed</li>
+        ${plan.removed.length ? `<li>Removed: <span data-as-typed>${esc(plan.removed.slice(0, 6).join(', '))}${plan.removed.length > 6 ? ` and ${plan.removed.length - 6} more` : ''}</span></li>` : ''}</ul>
+        ${file.records.length ? '<p class="muted-copy">A copy of your current records is downloaded first.</p>' : ''}
+        <div class="page-actions">${button('Replace my records', 'backup-restore', '', true)}${button('Cancel', 'backup-cancel')}</div></div>` : ''}</div></section>`;
   }
 
   function recordDetail(file, record, result) {
@@ -710,7 +763,8 @@
           refresh(); announce(state.notice); document.querySelector('[data-business="confirm-import"]')?.focus({ preventScroll: true });
           break;
         }
-        const rows = state.staged.flatMap(doc => doc.analysis?.candidates ?? []).filter(item => item.included && !item.missing.length).map(item => item.record);
+        const known = recordIdentities(file);
+        const rows = state.staged.flatMap(doc => doc.analysis?.candidates ?? []).filter(item => savable(item, known)).map(item => item.record);
         if (!rows.length) return;
         const duplicateRows = new Map();
         for (const row of rows) {
@@ -720,7 +774,7 @@
           }
           duplicateRows.set(row.id, row);
         }
-        const reviewed = state.staged.filter(doc => doc.automationId && doc.analysis.candidates?.some(item => item.included && !item.missing.length)).map(doc => doc.automationId);
+        const reviewed = state.staged.filter(doc => doc.automationId && doc.analysis.candidates?.some(item => savable(item, known))).map(doc => doc.automationId);
         const snapshot = state.importSnapshot;
         commit(current => {
           const existing = recordIdentities(current);
@@ -737,9 +791,28 @@
         }, (before, after) => {
           state.effect = memory.effect(before, after, rows.map(record => record.id));
           state.notice = before.version === after.version ? 'These records were already saved. No revisions were added.' : `${duplicateRows.size} reviewed record(s) processed.`;
-          for (const doc of state.staged) if (doc.analysis?.candidates) doc.analysis.candidates = doc.analysis.candidates.filter(item => !item.included || item.missing.length);
+          for (const doc of state.staged) if (doc.analysis?.candidates) doc.analysis.candidates = doc.analysis.candidates.filter(item => !item.included || !savable(item, known));
           state.staged = state.staged.filter(doc => doc.analysis.error || doc.analysis.candidates.length);
           if (!state.staged.length && host.route() === 'intake') host.navigate('impact');
+        });
+        break;
+      }
+      case 'backup-save':
+        saveBackup(file);
+        try { localStorage.setItem(backupKey, new Date().toISOString()); } catch { /* The reminder stays visible. */ }
+        state.error = ''; state.notice = `Backup of ${file.records.length} records downloaded.`; refresh(); announce(state.notice); break;
+      case 'backup-cancel': state.restore = null; refresh(); break;
+      case 'backup-restore': {
+        const pending = state.restore;
+        if (!pending || state.mode !== 'work') return;
+        if (file.records.length) saveBackup(file, 'clarion-before-restore');
+        commit(current => {
+          if (current.version !== pending.basis) throw new Error('Your records changed while this backup was open. Choose the backup file again.');
+          return backup.replace(current, pending.workspace);
+        }, () => {
+          const kept = globalThis.ClarionGrowth?.restoreSettings(pending.settings) ?? true;
+          Object.assign(state, { restore: null, selected: '', editing: false, staged: [], effect: null,
+            notice: `${pending.workspace.records.length} records restored.${kept ? '' : ' GST settings could not be saved in this browser.'}` });
         });
         break;
       }
@@ -751,7 +824,21 @@
     }
   }
 
+  async function openBackup(file) {
+    if (!file) return;
+    state.error = ''; state.notice = ''; state.restore = null;
+    try {
+      if (file.size > backup.LIMIT) throw new Error('This file is too large to be a Clarion backup.');
+      const opened = backup.read(await file.text());
+      state.restore = { ...opened, name: file.name, basis: data().version };
+    } catch (error) { state.error = error.message; }
+    refresh();
+    if (state.error) announce(state.error);
+    else document.getElementById('backup-panel')?.scrollIntoView({ block: 'nearest' });
+  }
+
   function onChange(target) {
+    if (target.id === 'backup-file') { void openBackup(target.files?.[0]); return true; }
     if (target.id === 'intake-files') { void files(Array.from(target.files)); return true; }
     if (globalThis.ClarionGrowth?.onChange(target, growthContext())) return true;
     if (target.dataset.intakeType !== undefined) {

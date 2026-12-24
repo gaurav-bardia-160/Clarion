@@ -1,7 +1,8 @@
 (() => {
   'use strict';
   // Reads the QR code printed on GST e-invoices. The QR holds a signed token whose payload lists the seller and buyer GSTIN,
-  // invoice number, date, value, item count, main HSN code and IRN. The signature is not checked offline.
+  // invoice number, date, value, item count, main HSN code and IRN. The signature cannot be checked offline, so anyone could have made the code:
+  // nothing here may present its contents as confirmed.
   const gst = globalThis.ClarionGst;
   const core = globalThis.RelayImpact;
   const SAMPLE = 'eyJhbGciOiJSUzI1NiIsImtpZCI6IlNBTVBMRSIsInR5cCI6IkpXVCJ9.eyJkYXRhIjoie1wiU2VsbGVyR3N0aW5cIjpcIjI3QUFGQ0k3NDAzSzFaRlwiLFwiQnV5ZXJHc3RpblwiOlwiMjdBQUVDUzQ4MjFGMVpIXCIsXCJEb2NOb1wiOlwiSU5ELTg0NVwiLFwiRG9jVHlwXCI6XCJJTlZcIixcIkRvY0R0XCI6XCIxMi8xMi8yMDI2XCIsXCJUb3RJbnZWYWxcIjo3MzEuNixcIkl0ZW1DbnRcIjoxLFwiTWFpbkhzbkNvZGVcIjpcIjM5MjNcIixcIklyblwiOlwiNzVlNzQwOWEyZGI4OTE3ZTA2ZmUwOGM2MGZkODE1ZDg5NTRiNWMwOWIzMTk4YmFkNzBiZjk4NzJlZmUyNmIxMFwiLFwiSXJuRHRcIjpcIjIwMjYtMTItMTIgMTA6NDE6MDBcIn0iLCJpc3MiOiJOSUMgc2FtcGxlIChub3Qgc2lnbmVkKSJ9.c2FtcGxlLXNpZ25hdHVyZS1ub3QtdmFsaWQ';
@@ -30,9 +31,9 @@
     return { raw, signed, issuer: String(payload?.iss ?? ''), data };
   }
 
-  const isoDate = value => {
-    const match = String(value ?? '').trim().match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-    return match ? `${match[3]}-${match[2]}-${match[1]}` : gst.isoDate(value);
+  const totalText = value => {
+    if (typeof value === 'number' && Number.isFinite(value) && Number.isSafeInteger(Math.round(value * 100))) return String(Math.round(value * 100) / 100);
+    return String(value ?? '').trim();
   };
 
   // Turns decoded data into invoice fields and checks it against the books.
@@ -40,7 +41,7 @@
     const d = decoded.data;
     const fields = {
       invoiceId: String(d.DocNo ?? '').trim(), supplierGstin: gst.normalizeGstin(d.SellerGstin), buyerGstin: gst.normalizeGstin(d.BuyerGstin),
-      date: isoDate(d.DocDt), total: d.TotInvVal === undefined ? '' : String(d.TotInvVal), hsn: String(d.MainHsnCode ?? '').trim(),
+      date: gst.isoDate(d.DocDt), total: totalText(d.TotInvVal), hsn: String(d.MainHsnCode ?? '').trim(),
       irn: String(d.Irn ?? '').trim(), currency: 'INR'
     };
     const seller = gst.validateGstin(fields.supplierGstin), buyer = gst.validateGstin(fields.buyerGstin);
@@ -52,6 +53,16 @@
       (!record.fields.supplierGstin || gst.normalizeGstin(record.fields.supplierGstin) === fields.supplierGstin || (supplier && core.supplierKey(record.fields.supplier) === core.supplierKey(supplier))));
     const checks = [];
     const add = (state, text) => checks.push({ state, text });
+    // Blockers stop the document from being saved as an invoice.
+    const blockers = [];
+    const block = text => { blockers.push(text); add('warn', text); };
+    const type = String(d.DocTyp ?? '').trim().toUpperCase();
+    if (type === 'CRN' || type === 'DBN') block(`This is a ${DOC_TYPES[type].toLowerCase()}, not an invoice. Clarion does not record these yet.`);
+    else if (type && type !== 'INV') block(`Document type “${type.slice(0, 20)}” is not a tax invoice.`);
+    if (!core.ref(fields.invoiceId)) block('The invoice number is missing.');
+    const total = core.amount(fields.total);
+    if (total === null || total <= 0) block(`The invoice value “${fields.total.slice(0, 40) || 'blank'}” is not a positive amount.`);
+    if (core.date(fields.date) === null) block(`The invoice date “${fields.date.slice(0, 40) || 'blank'}” is not a real date.`);
     add(seller.valid ? 'ok' : 'warn', seller.valid ? `Seller GSTIN ${seller.value} is valid (${seller.stateName}).` : `Seller GSTIN: ${seller.reason}`);
     if (fields.buyerGstin) {
       if (!buyer.valid) add('warn', `Buyer GSTIN: ${buyer.reason}`);
@@ -59,18 +70,18 @@
       else add('ok', `Billed to ${buyer.value}${profile.gstin ? ', your GSTIN' : ''}.`);
     }
     if (!fields.irn || !/^[0-9a-f]{64}$/i.test(fields.irn)) add('warn', 'The IRN is missing or not 64 characters long.');
-    else add('ok', 'IRN present. Confirm it on the GST e-invoice portal before relying on it, since the signature is not checked offline.');
+    else add('info', 'An IRN is present but not verified. Check it on the GST e-invoice portal before you pay or claim credit.');
     let comparison = null;
     if (match) {
       const differences = [];
       const booksTotal = core.amount(match.fields.total), qrTotal = core.amount(fields.total);
       if (booksTotal !== null && qrTotal !== null && Math.abs(booksTotal - qrTotal) > 100) differences.push(`Total ${core.money(booksTotal, 'INR')} in your records, ${core.money(qrTotal, 'INR')} in the e-invoice.`);
       if (match.fields.supplierGstin && gst.normalizeGstin(match.fields.supplierGstin) !== fields.supplierGstin) differences.push(`GSTIN ${gst.normalizeGstin(match.fields.supplierGstin)} in your records, ${fields.supplierGstin} in the e-invoice.`);
-      if (match.fields.date && fields.date && match.fields.date !== fields.date) differences.push(`Date ${match.fields.date} in your records, ${fields.date} in the e-invoice.`);
+      if (match.fields.date && fields.date && (core.date(match.fields.date) ?? match.fields.date) !== (core.date(fields.date) ?? fields.date)) differences.push(`Date ${match.fields.date} in your records, ${fields.date} in the e-invoice.`);
       if (match.fields.irn && match.fields.irn !== fields.irn) differences.push('A different IRN is already saved for this invoice.');
       comparison = { record: match, differences };
     }
-    return { data: d, raw: decoded.raw ?? '', fields, docType: DOC_TYPES[d.DocTyp] ?? String(d.DocTyp ?? ''), items: d.ItemCnt ?? null, irnDate: String(d.IrnDt ?? ''), seller, buyer, supplier, comparison, checks, signed: decoded.signed, issuer: decoded.issuer };
+    return { data: d, raw: decoded.raw ?? '', fields, docType: DOC_TYPES[type] ?? type, items: d.ItemCnt ?? null, irnDate: String(d.IrnDt ?? ''), seller, buyer, supplier, comparison, checks, blockers, verified: false, signed: decoded.signed, issuer: decoded.issuer };
   }
 
   // ------------------------------------------------------------------ Reading images and PDFs (browser only)

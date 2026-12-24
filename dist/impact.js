@@ -10,11 +10,12 @@
     if (!input) return null;
     if (/^\d{5}$/.test(input) && +input >= 30000 && +input <= 65000) return +Date.UTC(1899, 11, 30) + +input * 864e5;
     const expandYear = value => value.length === 2 ? String(Number(value) < 70 ? 2000 + Number(value) : 1900 + Number(value)) : value;
-    const numeric = input.match(/^(\d{1,2})[/. -](\d{1,2})[/. -](\d{2,4})$/);
-    const dayFirst = input.match(/^(\d{1,2})[ ./-]+([a-z]{3,9})[ ./-]+(\d{2,4})$/i);
+    // Numeric dates are read day first, as printed on Indian documents. 12/31/2026 is not a date in that order, so it stays unread.
+    const numeric = input.match(/^(\d{1,2})([/. -])(\d{1,2})\2(\d{2}|\d{4})$/);
+    const dayFirst = input.match(/^(\d{1,2})(?:st|nd|rd|th)?[ ./-]+([a-z]{3,9})[ ,./-]+(\d{2}|\d{4})$/i);
     const monthFirst = input.match(/^([a-z]{3,9})[ .-]+(\d{1,2}),?[ .-]+(\d{2,4})$/i);
     let iso = input;
-    if (numeric) iso = `${expandYear(numeric[3])}-${numeric[2].padStart(2, '0')}-${numeric[1].padStart(2, '0')}`;
+    if (numeric) iso = `${expandYear(numeric[4])}-${numeric[3].padStart(2, '0')}-${numeric[1].padStart(2, '0')}`;
     else if (dayFirst || monthFirst) {
       const [, day, month, year] = dayFirst ?? [null, monthFirst[2], monthFirst[1], monthFirst[3]];
       const name = month.toLowerCase().replace(/^sept$/, 'sep');
@@ -26,6 +27,7 @@
     const parsed = new Date(iso + 'T00:00:00Z');
     return Number.isFinite(+parsed) && parsed.toISOString().startsWith(iso) ? +parsed : null;
   };
+  const isoDate = value => { const at = date(value); return at === null ? '' : new Date(at).toISOString().slice(0, 10); };
   const integer = value => /^\d+$/.test(String(value ?? '').trim()) && Number.isSafeInteger(+value) ? +value : null;
   const quantityScaled = value => {
     const match = String(value ?? '').trim().match(/^([0-9][0-9,]*(?:\.[0-9]{1,3})?)\s*(?:[a-zA-Z][a-zA-Z .%-]*)?$/);
@@ -108,6 +110,33 @@
     }
     return types[kind].required.filter(key => !String(fields[key] ?? '').trim());
   }
+  const moneyFields = ['subtotal', 'tax', 'total', 'cgst', 'sgst', 'igst', 'amount', 'unitPrice', 'fees'];
+  // Values the rest of the app cannot use. Invoices and payments with one of these are not saved from an import until it is corrected.
+  function problems(kind, fields) {
+    const found = [];
+    const given = key => String(fields[key] ?? '').trim();
+    for (const key of moneyFields) {
+      if (types[kind].fields.includes(key) && given(key) && amount(given(key)) === null) found.push(`${fieldLabels[key]} “${given(key).slice(0, 40)}” cannot be read as an amount in rupees and paise.`);
+    }
+    if (['invoice', 'payment'].includes(kind) && declaredCurrency(fields) === null) found.push(`Currency “${given('currency') || 'mixed'}” is unclear. Use one of ${currencies.join(', ')}.`);
+    if (types[kind].fields.includes('date') && given('date') && date(given('date')) === null) found.push(`${fieldLabels.date} “${given('date').slice(0, 40)}” cannot be read. Use day/month/year, for example 31/12/2026.`);
+    if (kind !== 'invoice') return found;
+    if (moneyFields.some(key => types.invoice.fields.includes(key) && (amount(given(key)) ?? 0) < 0)) found.push('An amount is negative. Clarion does not record credit notes yet, so keep this document out of the invoice list.');
+    return found;
+  }
+  // Details an invoice can be saved without, but that later checks and the Tally export need.
+  const gaps = (kind, fields) => kind !== 'invoice' ? [] : ['date', 'total'].filter(key => !String(fields[key] ?? '').trim())
+    .map(key => key === 'date' ? 'The invoice date is missing. GST checks and the Tally export need it.' : 'The invoice total is missing. It cannot be compared with payments until you add it.');
+  // Two documents can share a reference. Saving the second one updates the first, so point out when they look like different documents.
+  function differentDocument(saved, incoming) {
+    const a = saved.fields, b = incoming.fields;
+    const differs = (key, parse) => { const left = parse(a[key]), right = parse(b[key]); return Boolean(left) && Boolean(right) && left !== right; };
+    const which = { invoice: differs('date', date) && differs('total', amount) && 'an invoice with a different date and total',
+      order: differs('customer', supplierKey) && 'an order for a different customer',
+      quote: !b.quoteId && differs('unitPrice', amount) && 'a quote with a different price' }[saved.type];
+    return which ? `${saved.label} is already saved as ${which}. Saving will overwrite it. If this is a separate document, exclude it or give it a different reference first.` : '';
+  }
+  const blocksImport = kind => kind === 'invoice' || kind === 'payment';
   function makeRecord(kind, fields, source = '') {
     const clean = Object.fromEntries(types[kind].fields.filter(key => String(fields[key] ?? '').trim()).map(key =>
       [key, String(fields[key]).trim().slice(0, key === 'invoiceItems' ? 24001 : 500)]));
@@ -394,7 +423,18 @@
     return summaries;
   }
 
+  // Every page asks for the same assessment. Saved workspaces are replaced and never edited in place, so the last result can be reused.
+  const assessed = new WeakMap();
   function assess(records, history = [], decisions = {}, reviewHistory = []) {
+    const last = assessed.get(records);
+    if (last && last.history === history && last.decisions === decisions && last.reviewHistory === reviewHistory &&
+      last.sizes[0] === records.length && last.sizes[1] === history.length && last.sizes[2] === reviewHistory.length) return last.result;
+    const result = assessRecords(records, history, decisions, reviewHistory);
+    assessed.set(records, { history, decisions, reviewHistory, sizes: [records.length, history.length, reviewHistory.length], result });
+    return result;
+  }
+
+  function assessRecords(records, history, decisions, reviewHistory) {
     const issues = [];
     const byIssueId = new Map();
     const links = new Map();
@@ -644,6 +684,6 @@
     return { links: [...links.values()], issues, specsBySku, receivingByOrder };
   }
 
-  globalThis.RelayImpact = Object.freeze({ normalize, ref, supplierKey, date, amount, money, integer, quantity, mixedUnits, paymentState, types, fieldLabels, specs, missing, makeRecord,
+  globalThis.RelayImpact = Object.freeze({ normalize, ref, supplierKey, date, isoDate, amount, money, integer, quantity, mixedUnits, paymentState, types, fieldLabels, specs, missing, problems, gaps, differentDocument, blocksImport, makeRecord,
     scenario, costFor, assess, approvedSpecs, currencyOf, declaredCurrency, arrival, invoiceDetails, invoiceLineKeys });
 })();

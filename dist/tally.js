@@ -7,7 +7,7 @@
   const xml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[char]))
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
   const rupees = cents => (cents / 100).toFixed(2);
-  const isoDate = value => { const at = core.date(value); return at === null ? '' : new Date(at).toISOString().slice(0, 10); };
+  const { isoDate } = core;
   const tallyDate = value => String(value ?? '').replace(/-/g, '');
 
   // Splits an invoice into ledger amounts. Returns { lines, problems } where lines sum to zero (Tally convention:
@@ -20,6 +20,8 @@
     const parts = check.parts;
     let taxable = core.amount(f.subtotal);
     if (total === null) problems.push('The invoice total is missing.');
+    else if (total <= 0) problems.push(total ? 'Credit notes and negative totals cannot be exported as purchases. Enter them in Tally.' : 'The invoice total is zero, so there is nothing to post.');
+    if (parts.oneSided) problems.push(`Only ${parts.oneSided} is recorded. Add the other half of the tax first.`);
     if (!f.supplier) problems.push('The supplier name is missing.');
     if (!isoDate(f.date)) problems.push('The invoice date is missing or cannot be read.');
     if (taxable === null && !parts.split && core.amount(f.tax) === null) problems.push('Add the taxable value and GST first. An e-invoice QR code only carries the total.');

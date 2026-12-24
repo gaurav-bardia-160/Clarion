@@ -73,7 +73,8 @@
       const char = text[at];
       if (char === '"') {
         if (quoted && text[at + 1] === '"') { current += '"'; at += 1; }
-        else if (quoted || !current) quoted = !quoted;
+        else if (quoted) quoted = false;
+        else if (!current.trim()) { quoted = true; current = ''; }
         else current += char;
       } else if (!quoted && (char === delimiter || char === '\n')) {
         row.push(current.trim()); current = '';
@@ -91,9 +92,32 @@
     return candidates.map(rows => ({ rows, index: findHeader(rows) })).filter(({ rows, index }) => index >= 0 && rows.length > index + 1)
       .sort((a, b) => headerMatches(b.rows[b.index]) - headerMatches(a.rows[a.index]))[0]?.rows ?? null;
   }
+  const currencyCode = token => {
+    const text = String(token).trim();
+    if (text === '₹' || /^(?:rs\.?|rupees?|inr)$/i.test(text)) return 'INR';
+    return { '$': 'USD', '€': 'EUR', '£': 'GBP' }[text] ?? text.toUpperCase();
+  };
+  // Spreadsheets store 118.56 as 118.5600000000001. Drop that noise and keep any real extra decimals for the reviewer to see.
+  function withoutNoise(value, places) {
+    if (!/^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(value) || new RegExp(`^-?\\d+(?:\\.\\d{1,${places}})?$`).test(value)) return value;
+    const scaled = Number(value) * 10 ** places, whole = Math.round(scaled);
+    return Number.isSafeInteger(whole) && Math.abs(scaled - whole) < 1e-6 ? String(whole / 10 ** places) : value;
+  }
+  const moneyKeys = new Set(['subtotal', 'tax', 'total', 'unitPrice', 'fees', 'amount', 'cgst', 'sgst', 'igst', 'lineSubtotal', 'lineFreight']);
+  const countKeys = new Set(['quantity', 'available', 'minQuantity', 'accepted', 'rejected']);
   function put(fields, key, raw) {
-    if (!key || raw == null || raw === '' || fields[key]) return;
+    if (!key || raw == null || raw === '') return;
     let value = String(raw).trim();
+    if (key === 'currency' && value) {
+      const code = currencyCode(value);
+      // A currency column that disagrees with the symbol beside an amount stays visible, so the reviewer settles it.
+      if (!fields.currency) fields.currency = code;
+      else if (fields.currency !== code && !fields.currency.split(' / ').includes(code)) fields.currency += ` / ${code}`;
+      return;
+    }
+    if (fields[key]) return;
+    if (moneyKeys.has(key)) value = withoutNoise(value, 2);
+    else if (countKeys.has(key)) value = withoutNoise(value, 3);
     if (key === 'accepted' || key === 'rejected') {
       fields[key] = value.match(/^(\d+(?:\.\d+)?)\s*(?:units?|pcs?|pieces?)?$/i)?.[1] ?? value;
       return;
@@ -109,8 +133,9 @@
       if (match) {
         const token = match[1] || match[3];
         if (token) {
-          const code = token[0] === '₹' || /^Rs/i.test(token) ? 'INR' : ({ '$': 'USD', '€': 'EUR', '£': 'GBP' }[token] || token.toUpperCase());
+          const code = currencyCode(token);
           if (!fields.currency) fields.currency = code;
+          else if (fields.currency !== code) { fields[key] = value; return; }
         }
         value = match[2].replace(/,/g, '');
       }
@@ -118,12 +143,13 @@
     fields[key] = value;
     if (key === 'fees' && /^(?:free|included|none)$/i.test(String(raw).trim())) fields.fees = '0';
   }
-  function proseFields(text) {
+  function proseFields(source) {
+    const text = globalThis.RelayEngine.separateTaxes(source);
     const fields = {};
     for (const line of text.split(/\r?\n/)) {
       const match = line.trim().match(/^([^:=]{1,65})\s*[:=]\s*(.+)$/) ?? line.trim().match(marker);
       if (!match) continue;
-      const key = aliases.get(normalize(match[1]));
+      const key = aliases.get(normalize(match[1].replace(/\(?\s*@?\s*\d+(?:\.\d+)?\s*%\s*\)?/, ' ')));
       if (!key) continue;
       let value = match[2];
       if (key === 'tax' && !/\d/.test(value)) continue;
@@ -286,7 +312,7 @@
     }
     if (!header.length) {
       const natural = naturalFields(kind, text);
-      for (const [key, value] of Object.entries(natural)) put(fields, key, value);
+      for (const [key, value] of Object.entries(natural)) if (!fields[key]) put(fields, key, value);
     }
     if (items) return items.map(([sku, quantity]) => ({ ...fields, sku, quantity }));
     return [fields];

@@ -238,7 +238,7 @@ td .badge { white-space: nowrap; }
 .gst-check li, .check-list li { position: relative; padding-left: 1.15rem; font-size: .8125rem; line-height: 1.45; }
 .gst-check li::before, .check-list li::before { content: ''; position: absolute; left: .15rem; top: .45em; width: .45rem; height: .45rem; border-radius: 50%; background: var(--ok); }
 .gst-check li.check-warn::before, .check-list li.check-warn::before { background: var(--warn-rule); }
-.gst-check li.check-info::before { background: var(--rule-strong); }
+.gst-check li.check-info::before, .check-list li.check-info::before { background: var(--rule-strong); }
 .gst-check li strong { font-weight: 500; margin-right: .25rem; }
 
 .einvoice-inputs { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 1rem; align-items: start; }

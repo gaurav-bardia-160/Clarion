@@ -46,7 +46,7 @@ Start a **Shift handover** from the Action queue or Order desk. Link open work a
 
 Use **Problem guides** to look up steps for payment, supplier, order, and quality issues. Open a guide from a finding, or search for a procedure and save team-specific steps and escalation instructions. Confirmed problems come from the review history in that workspace.
 
-The Windows app, PDF and photo recognition, and saved workspace all run locally. Open the same browser profile to access previously saved records.
+The Windows app, PDF and photo recognition, and saved workspace all run locally. Open the same browser profile to access previously saved records. Records are held only in that profile, so use **Files > All records > Backup** to save a backup file and to restore one. Backup files are not encrypted.
 
 ## Try the approval checkpoint
 
@@ -80,7 +80,7 @@ Choose **Try a linked example** on the Overview to see these tools with sample d
 
 - **Money at stake** on the Overview totals what Clarion has caught in invoices, quotes and payments, and how much is protected once a finding is confirmed, an invoice is held, or its action is done. It also shows savings from split orders and GST credit at risk. **Owner report** opens from this panel: one printable page with next steps and a short summary to send on WhatsApp.
 - **Ask Clarion** answers plain questions such as "Which deliveries are late?" or "Cheapest quote for KIT-31" from saved records, including some Hinglish. Other questions go to the local model when Ollama is running.
-- **GST and ITC** has three tabs. **GST checks** validates supplier GSTINs, including the check digit, checks CGST, SGST and IGST against the place of supply and rates against the slabs in force on the invoice date, and matches invoices with a GSTR-2B JSON or CSV file. **E-invoice reader** reads the QR code on a GST e-invoice from a photo, PDF or pasted text and saves it; the QR signature is not verified offline. **Tally export** writes purchase vouchers as Tally Prime XML (Alt+O, Import, Transactions) and a purchase register CSV.
+- **GST and ITC** has three tabs. **GST checks** validates supplier GSTINs, including the check digit, checks CGST, SGST and IGST against the place of supply and rates against the slabs in force on the invoice date, and matches invoices with a GSTR-2B JSON or CSV file. **E-invoice reader** reads the QR code on a GST e-invoice from a photo, PDF or pasted text and saves it. The QR signature is not verified offline, so every code is marked Not verified; credit notes, debit notes, unreadable dates and totals of zero or less are refused. GSTR-2B credit notes and amended invoices are counted in a warning but not matched. **Tally export** writes purchase vouchers as Tally Prime XML (Alt+O, Import, Transactions) and a purchase register CSV.
 - **Supplier evidence** opens with a scorecard: delivery (35%), inspection (25%), billing (25%) and GST filing (15%), with a warning when one supplier takes most of the purchase spend.
 - **Scenario planning** ends with price and margin watch: billed prices against quotes, quotes ranked for each item, and the margin on each order.
 - **Supplier reminders** drafts messages in English or Hindi for billing gaps, rejected goods, short quotes, late deliveries and GST problems. Edit a draft, then open it in WhatsApp or email.

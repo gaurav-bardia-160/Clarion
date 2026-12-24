@@ -53,7 +53,7 @@
 
   function stateOf(value) {
     const text = clean(value);
-    if (/^\d{1,2}$/.test(text)) return text.padStart(2, '0');
+    if (/^\d{1,2}$/.test(text)) return STATES[text.padStart(2, '0')] ? text.padStart(2, '0') : '';
     const gst = validateGstin(text);
     if (gst.state) return gst.state;
     const found = Object.entries(STATES).find(([, name]) => name.toLowerCase() === text.toLowerCase());
@@ -61,8 +61,8 @@
   }
 
   const beforeReform = value => {
-    const iso = isoDate(value);
-    return /^\d{4}-\d{2}-\d{2}$/.test(iso) && iso < REFORM;
+    const at = readDate(value);
+    return at !== null && at < core.date(REFORM);
   };
   function slabsFor(dateText) {
     const base = beforeReform(dateText) ? SLABS_BEFORE : SLABS_NOW;
@@ -74,7 +74,9 @@
     const split = [parts.cgst, parts.sgst, parts.igst].some(value => value !== null);
     const tax = cents(fields.tax);
     const sum = (parts.cgst ?? 0) + (parts.sgst ?? 0) + (parts.igst ?? 0);
-    return { ...parts, split, tax: split ? sum : tax, recordedTax: tax };
+    // CGST and SGST are always charged together. One without the other means half the tax was not recorded.
+    const oneSided = parts.cgst > 0 && !parts.sgst ? 'CGST' : parts.sgst > 0 && !parts.cgst ? 'SGST' : '';
+    return { ...parts, split, oneSided, tax: split ? sum : tax, recordedTax: tax };
   }
 
   // Checks one invoice record. profile: { gstin, state } of the buying business.
@@ -98,6 +100,7 @@
     const parts = taxParts(f);
     if (supply === 'intra') {
       if (parts.split && (parts.igst ?? 0) > 0) add('Tax type', 'warn', `Supplier and buyer are both in ${STATES[Number(supplierState)] ?? supplierState}, so the invoice should charge CGST and SGST, not IGST.`);
+      else if (parts.oneSided) add('Tax type', 'warn', `Only ${parts.oneSided} is recorded. A same-state invoice charges CGST and SGST in equal halves, so the other half is missing.`);
       else if (parts.split && parts.cgst !== null && parts.sgst !== null && Math.abs(parts.cgst - parts.sgst) > 100) add('Tax type', 'warn', `CGST ${money(parts.cgst)} and SGST ${money(parts.sgst)} should be equal halves.`);
       else add('Tax type', 'ok', 'Same-state supply: CGST and SGST apply.');
     } else if (supply === 'inter') {
@@ -107,7 +110,7 @@
     if (subtotal !== null && total !== null && parts.tax !== null) {
       const gap = subtotal + parts.tax - total;
       if (Math.abs(gap) > 100) add('Tax totals', 'warn', `Taxable value ${money(subtotal)} plus GST ${money(parts.tax)} is ${money(subtotal + parts.tax)}, but the invoice total is ${money(total)}.`);
-      else add('Tax totals', 'ok', `Taxable value ${money(subtotal)} plus GST ${money(parts.tax)} equals the total.`);
+      else add('Tax totals', 'ok', `Taxable value ${money(subtotal)} plus GST ${money(parts.tax)} ${gap ? 'is within ₹1 of' : 'equals'} the total.`);
       if (parts.split && parts.recordedTax !== null && Math.abs(parts.recordedTax - parts.tax) > 100) add('Tax split', 'warn', `CGST, SGST and IGST add up to ${money(parts.tax)}, but the tax field says ${money(parts.recordedTax)}.`);
     }
     let rate = null;
@@ -116,10 +119,12 @@
       const slabs = slabsFor(f.date);
       const nearest = slabs.reduce((best, slab) => Math.abs(slab - rate) < Math.abs(best - rate) ? slab : best, slabs[0]);
       if (parts.tax === 0 && supplier.valid) add('GST rate', 'warn', 'No GST charged by a registered supplier. Confirm the goods are exempt or nil-rated; otherwise ask for a corrected invoice.');
-      else if (Math.abs(nearest - rate) <= 0.15) add('GST rate', 'ok', `Effective rate ${nearest}%${beforeReform(f.date) ? ' (rates before 22 September 2025)' : ''}.`);
+      // Tax is rounded to the rupee at most once per tax line, so a real slab is never further away than that.
+      else if (Math.abs(parts.tax - subtotal * nearest / 100) <= (parts.cgst !== null && parts.sgst !== null ? 100 : 50)) add('GST rate', 'ok', `Effective rate ${nearest}%${beforeReform(f.date) ? ' (rates before 22 September 2025)' : ''}.`);
       else add('GST rate', 'warn', `Effective rate ${rate}% does not match a GST slab (${slabs.join('%, ')}%). Check the HSN rate or a rounding error.`);
     }
-    const itc = supplier.valid && parts.tax > 0 ? parts.tax : 0;
+    const billedElsewhere = Boolean(f.buyerGstin && profile.gstin && normalizeGstin(f.buyerGstin) !== normalizeGstin(profile.gstin));
+    const itc = supplier.valid && parts.tax > 0 && !billedElsewhere ? parts.tax : 0;
     return { record, supplier, buyer, supply, rate, parts, subtotal, total, itc, checks, ok: checks.every(check => check.state !== 'warn') };
   }
 
@@ -146,7 +151,7 @@
         if (char === '"' && line[i + 1] === '"') { cur += '"'; i += 1; }
         else if (char === '"') quoted = false;
         else cur += char;
-      } else if (char === '"') quoted = true;
+      } else if (char === '"' && !cur.trim()) { quoted = true; cur = ''; }
       else if (char === delimiter) { out.push(cur); cur = ''; }
       else cur += char;
     }
@@ -154,19 +159,14 @@
     return out.map(value => value.trim());
   }
 
-  function isoDate(value) {
+  // Portal files add a time to some dates. A value that is not a real date is returned as typed.
+  function readDate(value) {
     const text = clean(value);
-    const fullYear = year => year.length === 2 ? String(Number(year) < 70 ? 2000 + Number(year) : 1900 + Number(year)) : year;
-    let m = text.match(/^(\d{1,2})[-/. ](\d{1,2})[-/. ](\d{2}|\d{4})$/);
-    if (m) return `${fullYear(m[3])}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
-    m = text.match(/^(\d{1,2})[-/. ]([A-Za-z]{3,9})[-/. ](\d{2}|\d{4})$/);
-    if (m) {
-      const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-      const index = months.indexOf(m[2].toLowerCase().slice(0, 3));
-      if (index >= 0) return `${fullYear(m[3])}-${String(index + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
-    }
-    m = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
-    return m ? `${m[1]}-${m[2]}-${m[3]}` : text;
+    return core.date(/^\d{4}-\d{2}-\d{2}[T ]/.test(text) ? text.slice(0, 10) : text);
+  }
+  function isoDate(value) {
+    const at = readDate(value);
+    return at === null ? clean(value) : new Date(at).toISOString().slice(0, 10);
   }
 
   const num = value => {
@@ -183,55 +183,113 @@
     };
   }
 
+  // Portal downloads name the taxes igst, cgst, sgst and cess. GSTR-1 style files use iamt, camt, samt and csamt inside itm_det.
+  const taxKeys = { taxable: ['txval'], igst: ['igst', 'iamt'], cgst: ['cgst', 'camt'], sgst: ['sgst', 'samt'], cess: ['cess', 'csamt'] };
+  const given = value => value !== undefined && value !== null && value !== '' && Number.isFinite(Number(value));
+  function documentTax(doc) {
+    const items = [doc.items ?? doc.itms ?? []].flat().filter(item => item && typeof item === 'object');
+    const values = {};
+    let seen = false;
+    for (const [name, keys] of Object.entries(taxKeys)) {
+      const own = keys.map(key => doc[key]).find(given);
+      const parts = items.map(item => [item, item.itm_det ?? {}].flatMap(place => keys.map(key => place[key])).find(given)).filter(given);
+      if (own !== undefined || parts.length) seen = true;
+      values[name] = own ?? parts.reduce((total, value) => total + Number(value), 0);
+    }
+    return { values, readable: seen && (Object.values(values).some(Number) || !Number(doc.val)) };
+  }
+
+  // The same row listed twice must not count as extra credit.
+  const rowKey = row => JSON.stringify([row.gstin, row.invoiceNo.toUpperCase(), row.date, row.value, row.taxable, row.igst, row.cgst, row.sgst, row.cess]);
+  const uniqueRows = rows => [...new Map(rows.map(row => [rowKey(row), row])).values()];
+  const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+  function parsed(rows, details) {
+    const unique = uniqueRows(rows), notes = details.notes ?? [];
+    const repeated = rows.length - unique.length;
+    return { period: '', gstin: '', errors: [], ...details, rows: unique,
+      notes: repeated ? [`${plural(repeated, 'repeated row')} counted once.`, ...notes] : notes };
+  }
+
+  // Sections other than B2B are not matched. Say so, because credit notes reduce the credit that can be claimed.
+  function otherSections(docdata) {
+    const notes = [];
+    const documents = (key, list) => [docdata[key] ?? []].flat().flatMap(supplier => supplier?.[list] ?? []);
+    for (const [key, amended] of [['cdnr', ''], ['cdnra', 'amended ']]) {
+      const all = documents(key, 'nt');
+      const credits = all.filter(note => !/^d/i.test(clean(note.typ ?? note.ntty)));
+      const tax = credits.reduce((total, note) => { const { values } = documentTax(note); return total + Math.round((Number(values.igst) + Number(values.cgst) + Number(values.sgst)) * 100); }, 0);
+      if (credits.length) notes.push(`${plural(credits.length, `${amended}credit note`)} with ${money(Math.abs(tax))} of GST in this file ${credits.length === 1 ? 'is' : 'are'} not matched here. Credit notes reduce the credit you can claim, so subtract them yourself.`);
+      if (all.length > credits.length) notes.push(`${plural(all.length - credits.length, `${amended}debit note`)} in this file ${all.length - credits.length === 1 ? 'is' : 'are'} not matched here.`);
+    }
+    const changed = documents('b2ba', 'inv').length;
+    if (changed) notes.push(`${plural(changed, 'amended invoice')} in this file ${changed === 1 ? 'is' : 'are'} not matched here. Check on the GST portal.`);
+    const others = ['isd', 'isda', 'impg', 'impga', 'impgsez', 'impgseza', 'ecom', 'ecoma'].filter(key => [docdata[key] ?? []].flat().length);
+    if (others.length) notes.push(`This file also has sections Clarion does not match: ${others.join(', ').toUpperCase()}.`);
+    return notes;
+  }
+
   function parse2b(text) {
-    const source = String(text ?? '').replace(/^﻿/, '').trim();
-    if (!source) return { rows: [], period: '', gstin: '', errors: ['The file is empty.'] };
+    const failed = message => ({ rows: [], period: '', gstin: '', errors: [message], notes: [] });
+    const source = String(text ?? '').replace(/^\uFEFF/, '').trim();
+    if (!source) return failed('The file is empty.');
     if (source.startsWith('{') || source.startsWith('[')) {
       let json;
-      try { json = JSON.parse(source); } catch { return { rows: [], period: '', gstin: '', errors: ['This JSON file could not be read.'] }; }
-      const data = json.data ?? json;
-      const b2b = data.docdata?.b2b ?? data.b2b ?? [];
-      const rows = [];
-      for (const supplier of b2b) {
-        for (const inv of supplier.inv ?? []) {
-          const items = inv.items ?? inv.itms ?? [];
-          const sum = key => items.reduce((total, item) => total + (Number(item[key] ?? item.itm_det?.[key]) || 0), 0);
-          rows.push(row2b({ gstin: supplier.ctin, tradeName: supplier.trdnm, invoiceNo: inv.inum, date: inv.dt, value: inv.val,
-            taxable: inv.txval ?? sum('txval'), igst: inv.igst ?? sum('igst'), cgst: inv.cgst ?? sum('cgst'), sgst: inv.sgst ?? sum('sgst'),
-            cess: inv.cess ?? sum('cess'), itc: inv.itcavl }));
+      try { json = JSON.parse(source); } catch { return failed('This JSON file could not be read.'); }
+      const data = json?.data ?? json ?? {};
+      const docdata = data.docdata ?? data;
+      const rows = [], unreadable = [];
+      for (const supplier of [docdata.b2b ?? []].flat()) {
+        for (const inv of supplier?.inv ?? []) {
+          const { values, readable } = documentTax(inv);
+          if (!readable) unreadable.push(clean(inv.inum) || 'no number');
+          rows.push(row2b({ gstin: supplier.ctin, tradeName: supplier.trdnm, invoiceNo: inv.inum, date: inv.dt, value: inv.val, ...values, itc: inv.itcavl }));
         }
       }
-      const errors = rows.length ? [] : ['No B2B invoices were found. Download GSTR-2B as JSON from the GST portal, or use the CSV columns shown.'];
-      return { rows, period: clean(data.rtnprd), gstin: normalizeGstin(data.gstin), errors };
+      // A zero here would look like a supplier who filed no tax, so stop instead of guessing.
+      if (unreadable.length) return failed(`The tax amounts could not be read for ${unreadable.slice(0, 3).join(', ')}${unreadable.length > 3 ? ` and ${unreadable.length - 3} more` : ''}. Download GSTR-2B as JSON from the GST portal again, or use the CSV columns shown.`);
+      const notes = otherSections(docdata);
+      return parsed(rows, { period: clean(data.rtnprd), gstin: normalizeGstin(data.gstin), notes,
+        errors: rows.length ? [] : ['No B2B invoices were found. Download GSTR-2B as JSON from the GST portal, or use the CSV columns shown.'] });
     }
     const lines = source.split(/\r?\n/).filter(line => line.trim());
     const delimiter = (lines[0].match(/\t/g) ?? []).length > (lines[0].match(/,/g) ?? []).length ? '\t' : ',';
     const headerIndex = lines.findIndex(line => /gstin|ctin/i.test(line));
-    if (headerIndex < 0) return { rows: [], period: '', gstin: '', errors: ['Add a header row with GSTIN of supplier, Invoice number, Invoice date, Taxable value and tax columns.'] };
+    if (headerIndex < 0) return failed('Add a header row with GSTIN of supplier, Invoice number, Invoice date, Taxable value and tax columns.');
     const headers = splitCsvLine(lines[headerIndex], delimiter).map(h => h.toLowerCase().replace(/\s+/g, ' ').trim());
     const index = Object.fromEntries(Object.entries(columnAliases).map(([key, names]) => [key, headers.findIndex(h => names.includes(h))]));
-    if (index.gstin < 0 || index.invoiceNo < 0) return { rows: [], period: '', gstin: '', errors: ['The file needs at least a supplier GSTIN column and an invoice number column.'] };
+    if (index.gstin < 0 || index.invoiceNo < 0) return failed('The file needs at least a supplier GSTIN column and an invoice number column.');
     const rows = lines.slice(headerIndex + 1).map(line => splitCsvLine(line, delimiter)).filter(cells => cells[index.gstin] && cells[index.invoiceNo])
       .map(cells => row2b(Object.fromEntries(Object.entries(index).map(([key, i]) => [key, i >= 0 ? cells[i] : '']))));
-    return { rows, period: '', gstin: '', errors: rows.length ? [] : ['No invoice rows were found under the header.'] };
+    return parsed(rows, { errors: rows.length ? [] : ['No invoice rows were found under the header.'] });
   }
 
+  const daysApart = (left, right) => {
+    const a = readDate(left), b = readDate(right);
+    return a === null || b === null ? null : Math.abs(a - b) / 864e5;
+  };
+
   // Matches purchase invoices in the books with GSTR-2B rows.
-  function reconcile(records, rows, profile = {}) {
+  function reconcile(records, portalRows, profile = {}) {
+    const rows = uniqueRows(portalRows);
     const invoices = records.filter(record => record.type === 'invoice');
     const used = new Set();
-    const supplierGstins = new Map();
-    for (const record of invoices) if (record.fields.supplierGstin) supplierGstins.set(core.supplierKey(record.fields.supplier), normalizeGstin(record.fields.supplierGstin));
+    const byNumber = new Map();
+    rows.forEach((row, i) => { const key = refKey(row.invoiceNo); if (!byNumber.has(key)) byNumber.set(key, []); byNumber.get(key).push({ row, i }); });
     const results = invoices.map(record => {
       const check = invoiceChecks(record, profile);
       const number = refKey(record.fields.invoiceId);
       const gstin = normalizeGstin(record.fields.supplierGstin);
-      let index = rows.findIndex((row, i) => !used.has(i) && refKey(row.invoiceNo) === number && gstin && row.gstin === gstin);
+      const typed = clean(record.fields.invoiceId).toUpperCase();
+      const sameSupplier = row => nameKey(row.tradeName) && nameKey(row.tradeName) === nameKey(record.fields.supplier);
+      // INV-1/2 and INV-12 look alike without punctuation, so an identical number wins, then the closest date.
+      const find = belongs => {
+        const found = (byNumber.get(number) ?? []).filter(({ row, i }) => !used.has(i) && belongs(row));
+        const gap = row => { const days = daysApart(record.fields.date, row.date); return days === null ? Infinity : days; };
+        return found.sort((a, b) => Number(b.row.invoiceNo.toUpperCase() === typed) - Number(a.row.invoiceNo.toUpperCase() === typed) || (gap(a.row) === gap(b.row) ? 0 : gap(a.row) - gap(b.row)))[0]?.i ?? -1;
+      };
+      let index = gstin ? find(row => row.gstin === gstin) : -1;
       let matchedBy = 'GSTIN and invoice number';
-      if (index < 0) {
-        index = rows.findIndex((row, i) => !used.has(i) && refKey(row.invoiceNo) === number && (nameKey(row.tradeName) && nameKey(row.tradeName) === nameKey(record.fields.supplier)));
-        matchedBy = 'supplier name and invoice number';
-      }
+      if (index < 0) { index = find(sameSupplier); matchedBy = 'supplier name and invoice number'; }
       if (index < 0) return { record, check, status: 'missing', row: null, booksTax: check.parts.tax ?? 0, portalTax: 0, diffs: [] };
       used.add(index);
       const row = rows[index];
@@ -242,6 +300,7 @@
       if (!gstin) diffs.push(`No GSTIN in books; supplier filed under ${row.gstin}.`);
       if (row.taxable !== null && check.subtotal !== null && Math.abs(row.taxable - check.subtotal) > 100) diffs.push(`Taxable value ${money(check.subtotal)} in books, ${money(row.taxable)} in GSTR-2B.`);
       if (Math.abs(portalTax - booksTax) > 100) diffs.push(`GST ${money(booksTax)} in books, ${money(portalTax)} in GSTR-2B.`);
+      if (daysApart(record.fields.date, row.date) > 3) diffs.push(`Invoice date ${isoDate(record.fields.date)} in books, ${isoDate(row.date)} in GSTR-2B.`);
       if (!row.itcAvailable) diffs.push('GSTR-2B marks this credit as not available.');
       return { record, check, row, matchedBy, status: diffs.length ? 'mismatch' : 'matched', booksTax, portalTax, diffs };
     });
@@ -256,7 +315,6 @@
       itcAtRisk: sum(missing, item => item.booksTax) + sum(mismatched, item => Math.max(0, item.booksTax - item.portalTax)),
       itcUnbooked: sum(mismatched, item => Math.max(0, item.portalTax - item.booksTax)) + sum(extra, item => item.portalTax)
     };
-    void supplierGstins;
     return { results, extra, summary };
   }
 

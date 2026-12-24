@@ -1,5 +1,13 @@
 # Clarion development continuation
 
+## Fixed after the December 2026 deep test
+
+- `tests/report-fixes.cjs` and `tests/report-fixes-app.cjs` hold one check for each reported bug.
+- `RelayImpact.date` is the only date reader. Numeric dates are day first; 12/31/2026 is reported as unreadable instead of guessed.
+- `RelayImpact.problems` lists values the app cannot use. Imported invoices and payments with one stay in the inbox. `gaps` lists details that are only a warning.
+- `backup.js` writes and checks backup files. Add any new workspace list to `lists` or `maps` there.
+- Still open: credit and debit notes as records, record keys that let two documents share one reference (the import only warns), event history that is never pruned, compensation cess, encryption, and a test import into Tally Prime.
+
 ## Implemented in 12.0
 
 - New modules: `gst.js` (GSTIN check digit, state codes, supply type, date-aware rate slabs, GSTR-2B parsing and matching), `einvoice.js` (e-invoice QR decoding with the bundled jsQR reader for photos and pdf.js for PDFs), `insights.js` (money caught and protected, split-order savings, supplier scores, prices, margins, English and Hindi supplier messages), `tally.js` (Tally Prime purchase vouchers and a purchase register), `ask.js` (rule-based answers with an optional Ollama fallback) and `growth.js` (the new pages, tabs and sections). To keep the menu short, the new tools add three menu entries: Ask Clarion, GST and ITC (with E-invoice reader and Tally export as tabs) and Supplier reminders. The scorecard sits inside Supplier evidence, price and margin watch inside Scenario planning, and the owner report opens from the Overview.

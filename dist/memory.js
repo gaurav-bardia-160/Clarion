@@ -75,7 +75,7 @@
       const fields = previous && !replace ? { ...previous.fields, ...incoming.fields } : incoming.fields;
       if (impact.missing(incoming.type, fields).length) throw new Error('Fill in each required record field before saving.');
       if (previous && sameFields(previous.fields, fields)) continue;
-      if (current.size >= 3000 && !previous) throw new Error('The prototype workspace supports up to 3,000 active business records.');
+      if (current.size >= 3000 && !previous) throw new Error('This workspace is full. Clarion holds up to 3,000 records, so these were not saved.');
       const record = { ...incoming, id: previous?.id ?? incoming.id, fields, source: incoming.source || previous?.source || 'Manual entry',
         updated: timestamp, revision: (previous?.revision ?? 0) + 1, approved: false };
       current.set(record.id, record);
@@ -198,5 +198,5 @@
       notes: 'Check the final two accepted closures before approving the invoice.', issueIds: [mismatch.id] }, { id: 'sample-closure-handover' });
   }
 
-  globalThis.RelayMemory = Object.freeze({ blank, load, write, save, approve, decide, effect, example });
+  globalThis.RelayMemory = Object.freeze({ blank, currentWorkspace, load, write, save, approve, decide, effect, example });
 })();
