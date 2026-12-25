@@ -16,6 +16,7 @@ The menu has eight sections. Each section shows its pages as tabs at the top. Th
 | Products | Check a part (Compatibility check), Check a listing (Listing audit), Check a label (Packaging inspection) |
 | To do | Problems found (Business impact), Tasks (Action queue), My work, Day recap, Shift handover, How-to guides (Problem guides) |
 | Files | Add files (Universal import), All records (Business records), Auto import (Automation), Saved checks (Case workspace) |
+| Settings | Account, People and roles, Preferences, Privacy and backup |
 
 What changed in the code:
 
@@ -44,13 +45,13 @@ The **Action queue** collects findings automatically. Assign an owner and deadli
 
 Start a **Shift handover** from the Action queue or Order desk. Link open work and leave notes for the incoming employee. The saved brief keeps the original next steps and shows when linked work has changed or cleared. The incoming employee can acknowledge receipt on the shared local workspace.
 
-Managers and heads record the important events of a day in **To do > Day recap**. Anyone who was away opens the day, or the week from Monday to Sunday, and reads the events or a summary, then prints, copies or sends it on WhatsApp. **Summarise with AI** uses the same local model as Promises (see below). Important events are always shown in the words they were recorded. The AI only shortens the others, one at a time. Clarion uses a shortened line only if it adds and moves no words and keeps every number, and shows the original otherwise. Events in Hindi and other scripts stay as written. Without the model, the page lists all events as recorded. Once approval PINs are in use, only a person with a PIN can record, change or remove an event. Events are kept on this computer, like all other records.
+Managers and heads record the important events of a day in **To do > Day recap**. Anyone who was away opens the day, or the week from Monday to Sunday, and reads the events or a summary, then prints, copies or sends it on WhatsApp. **Summarise with AI** uses the same local model as Promises (see below). Important events are always shown in the words they were recorded. The AI only shortens the others, one at a time. Clarion uses a shortened line only if it adds and moves no words and keeps every number, and shows the original otherwise. Events in Hindi and other scripts stay as written. Without the model, the page lists all events as recorded. Once there are logins, only the owner and managers can record, change or remove an event, and everyone can read the recap. Once approval PINs are in use, recording also needs a PIN. Without either, anyone at the computer can record one. Events are kept on this computer, like all other records.
 
 Use **Problem guides** to look up steps for payment, supplier, order, and quality issues. Open a guide from a finding, or search for a procedure and save team-specific steps and escalation instructions. Confirmed problems come from the review history in that workspace.
 
-The Windows app, PDF and photo recognition, and saved workspace all run locally. Open the same browser profile to access previously saved records. Records are held only in that profile, so use **Files > All records > Backup** to save a backup file and to restore one. **Save with a password** encrypts the file; nobody can open it without the password. **Automatic backup** keeps one unencrypted copy per weekday in a folder you choose, while the app is open in Chrome or Edge.
+The Windows app, PDF and photo recognition, and saved workspace all run locally. Open the same browser profile to access previously saved records. Records are held only in that profile, so use **Settings > Privacy and backup** to save a backup file and to restore one. **Save with a password** encrypts the file; nobody can open it without the password. **Automatic backup** keeps one unencrypted copy per weekday in a folder you choose, while the app is open in Chrome or Edge.
 
-A workspace holds up to 15,000 records. **Files > All records > Space and archive** downloads a full backup and then takes finished records older than a date out of the workspace. **Delete record** on a record's page removes one record and its history.
+A workspace holds up to 15,000 records. **Settings > Privacy and backup > Space and archive** downloads a full backup and then takes finished records older than a date out of the workspace. **Delete record** on a record's page removes one record and its history.
 
 ## Try the approval checkpoint
 
@@ -82,7 +83,7 @@ Open **Commitments**, enter the message and its date, then review the proposals 
 
 A bill that contradicts the saved records can only be held. When evidence is only missing, or needs a person's judgement (a rent bill, a part payment already made, an item without saved product details), **Approve with a reason** records the approval together with the checks that were open. A manager sign-off above the amount limit is never skipped. Rupee totals rounded to a whole rupee count as correct.
 
-**Files > All records > Approval PINs** is optional. Once one person has a PIN, every approval needs a listed name and that person's PIN. PINs do not lock the computer or hide records.
+**Settings > Privacy and backup > Approval PINs** is optional. Once one person has a PIN, every approval needs a listed name and that person's PIN. PINs do not lock the computer or hide records.
 
 ## How bills are told apart
 
@@ -120,3 +121,11 @@ The app is saved as `Clarion-Automation-Offline.exe` at the top of the project f
 ## Test
 
 With Node.js 20 or later, run `npm test` for the local rules and folder scanner checks. On Windows, build the app first with `npm run build`. Then run `npm run test:app` to check the executable, its bundled files and its start-up behaviour. For the browser regressions, install the development dependency with `npm ci` and run `npm run test:browser`. The browser suite uses Chrome and checks the included executable. Set `RELAY_CHROME_PATH` if Chrome is installed outside the default location.
+
+## Logins and roles
+
+The first person to open Clarion can create the owner account or carry on without one. The owner adds managers and staff in **Settings > People and roles** and gives each a first password, which they replace when they sign in. Staff cannot approve bills. Only the owner can delete, archive, restore, back up and change people.
+
+Once there is an account, saved records and business settings are encrypted (AES-256-GCM) with one random key. Each password, and the owner's recovery code, locks a copy of that key (PBKDF2-SHA-256, 600,000 rounds). Without one of them the records cannot be opened, so keep a backup. An unused window locks after 15 minutes; the owner can change this in **Settings > Account**.
+
+Limits: everyone who signs in holds the same key, so roles are enforced by the app and not by the encryption. "Keep me signed in" keeps the key in that browser. While someone is signed in, the key is in that window's session storage. Emails are not checked, and a login does not work on another computer. Backup files and the automatic backup folder are readable unless saved with a password. `tests/security.cjs` tries to break in.

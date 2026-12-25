@@ -6,7 +6,7 @@ const { join } = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 const { chromium } = require('playwright-core');
 
-const port = '47883';
+const port = '47889';
 const url = `http://127.0.0.1:${port}/`;
 const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.exe');
 
@@ -22,6 +22,8 @@ const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.ex
     browser = await chromium.launch({ executablePath: process.env.RELAY_CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true,
       args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });
     const context = await browser.newContext({ viewport: { width: 1440, height: 950 } });
+    // These checks are about the app behind the login page. The last ones cover signing in.
+    await context.addInitScript(() => { try { localStorage.setItem('clarion-account-v1', '{"skipped":true}'); } catch { /* A blank page has no storage. */ } });
     const page = await context.newPage();
     page.setDefaultTimeout(9500);
     const unexpected = [];
@@ -87,7 +89,7 @@ const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.ex
     console.log('Passed recording, the offline fallback, the checked summary, removal and the outdated mark.');
 
     // Once someone has a PIN, recording needs it.
-    await page.goto(`${url}#records`);
+    await page.goto(`${url}#privacy`);
     const pins = page.getByRole('region', { name: 'Approval PINs' });
     await pins.locator('input[name="person"]').fill('Asha Rao');
     await pins.locator('input[name="newPin"]').fill('4321');
@@ -111,6 +113,40 @@ const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.ex
     await page.setViewportSize({ width: 390, height: 844 });
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page fits a phone screen');
     await page.screenshot({ path: join(__dirname, 'recap-phone.png'), fullPage: true });
+
+    // With logins, a manager records under their own name. Staff can read but not record.
+    const team = await browser.newContext({ viewport: { width: 1440, height: 950 } });
+    const theirs = await team.newPage();
+    theirs.setDefaultTimeout(9500);
+    theirs.on('pageerror', error => unexpected.push(error.message));
+    await theirs.goto(url);
+    const first = await theirs.evaluate(async () => {
+      const account = globalThis.ClarionAccount;
+      await account.create({ name: 'Asha', business: 'Test', email: 'asha@example.com', password: 'maple bridge 604', keep: false });
+      const added = [];
+      for (const [name, role] of [['Manoj', 'Manager'], ['Priya', 'Staff']]) added.push(await account.addPerson({ name, email: `${name}@example.com`, role }));
+      return added.map(person => person.password);
+    });
+    const become = async (name, given) => {
+      await theirs.evaluate(async ([email, current]) => {
+        globalThis.ClarionAccount.signOut();
+        await globalThis.ClarionAccount.choose({ email, current, password: `${current} lamp river`, keep: false });
+      }, [`${name}@example.com`, given]);
+      await theirs.goto(`${url}#recap`);
+      await theirs.reload();
+      await theirs.getByRole('heading', { name: 'Day recap', level: 1 }).waitFor();
+    };
+    const theirRecord = theirs.locator('.recap-record');
+    await become('Manoj', first[0]);
+    assert.equal(await theirRecord.getByLabel('Your name (manager or head)').inputValue(), 'Manoj');
+    await theirRecord.getByLabel('What happened?').fill('Store shut at 4 PM');
+    await theirRecord.getByRole('button', { name: 'Save event' }).click();
+    await theirs.getByText('Recorded by Manoj').waitFor();
+    await become('Priya', first[1]);
+    await theirs.locator('[data-recap="summary"]').getByText('Store shut at 4 PM').waitFor();
+    await theirRecord.getByText('Only the owner or a manager can record events.').waitFor();
+    assert.equal(await theirs.getByRole('button', { name: /Save event|Save change|Remove event/ }).count(), 0);
+    console.log('Passed recording by role.');
     assert.deepEqual(unexpected, []);
     console.log('Passed the example and phone layout.');
   } finally {

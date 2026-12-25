@@ -140,12 +140,41 @@
       // Tax is rounded to the rupee at most once per tax line, so a real slab is never further away than that.
       else if (Math.abs(parts.tax - subtotal * nearest / 100) <= (parts.cgst !== null && parts.sgst !== null ? 100 : 50)) add('GST rate', 'ok', `Effective rate ${nearest}%${beforeReform(f.date) ? ' (rates before 22 September 2025)' : ''}.`);
       // One bill can hold items at 5% and 18%, which gives a rate in between. Old slabs and rates outside the range are still reported.
+      // Exactly half of a slab, with no item details to explain it, is usually one half of the tax left out.
+      else if (!clean(f.invoiceItems) && slabs.some(slab => slab >= 5 && Math.abs(parts.tax - subtotal * slab / 200) <= 5)) add('GST rate', 'warn', `Effective rate ${rate}% is exactly half of ${rate * 2}%. Check that the full CGST and SGST are recorded.`);
       else if (rate < Math.max(...slabs) && ![12, 28].some(old => Math.abs(old - rate) < 0.1) && severalItems(f)) add('GST rate', 'info', `The GST comes to ${rate}% overall. That is normal when a bill has items at different rates. Check the rate of each item.`);
       else add('GST rate', 'warn', `Effective rate ${rate}% does not match a GST slab (${slabs.join('%, ')}%). Check the HSN rate or a rounding error.`);
     }
     const billedElsewhere = Boolean(f.buyerGstin && profile.gstin && normalizeGstin(f.buyerGstin) !== normalizeGstin(profile.gstin));
     const itc = supplier.valid && parts.tax > 0 && !billedElsewhere ? parts.tax : 0;
     return { record, supplier, buyer, supply, rate, parts, subtotal, total, itc, checks, ok: checks.every(check => check.state !== 'warn') };
+  }
+
+  // The buying business, set by the app so that checks outside the GST page know who the bills should be made out to.
+  let owner = () => ({});
+  const setOwner = read => { owner = read; };
+
+  // What the GST checks mean for approving a bill. `block`: the bill or its record is wrong and has to be corrected. `review`: it may be
+  // right, so a person gives a reason. `notes`: worth knowing. No GST at all is a note, because many goods are exempt.
+  function approvalChecks(record, profile = owner()) {
+    const found = { block: [], review: [], notes: [] }, f = record.fields ?? {};
+    if (core.currencyOf(f) !== 'INR') return found;
+    const check = invoiceChecks(record, profile), own = validateGstin(profile.gstin), billed = validateGstin(f.buyerGstin);
+    const put = (kind, name, detail, action) => found[kind].push({ name, detail, action });
+    if (f.supplierGstin && !check.supplier.valid) put('block', 'Supplier GSTIN', `${check.supplier.value}: ${check.supplier.reason}`, 'Correct the number from the bill, or clear it if the supplier is not registered.');
+    else if (!f.supplierGstin && check.parts.tax > 0) put(own.valid ? 'review' : 'notes', 'Supplier GSTIN', 'GST is charged but no supplier GSTIN is recorded. Credit cannot be claimed without it.', 'Add the supplier’s GSTIN from the bill.');
+    if (f.buyerGstin && own.valid && billed.value !== own.value) {
+      const sameBusiness = billed.valid && billed.value.slice(2, 12) === own.value.slice(2, 12);
+      put(sameBusiness ? 'review' : 'block', 'Billed to', `The invoice is billed to ${billed.value}, not your GSTIN ${own.value}.${sameBusiness ? ' It has the same PAN, so it may be another branch of your business.' : ''}`,
+        sameBusiness ? 'Confirm which branch should pay and claim this bill.' : 'Ask the supplier for a bill made out to your GSTIN, or correct the number if it was misread.');
+    }
+    if (check.parts.oneSided) put('block', 'Tax type', `Only ${check.parts.oneSided} is recorded. CGST and SGST are always charged together.`, 'Add the other half of the tax, or ask for a corrected bill.');
+    for (const item of check.checks) {
+      if (item.name === 'GST rate' && item.state === 'warn') put(check.parts.tax === 0 ? 'notes' : 'review', item.name, item.detail, 'Check the rate against the HSN code on the bill.');
+      else if (item.state === 'warn' && (item.name === 'Tax split' || item.name === 'Tax type' && !check.parts.oneSided)) put('review', item.name, item.detail, 'Check the tax lines on the bill.');
+      else if (item.state === 'info' && item.name === 'Tax type' && clean(f.placeOfSupply)) put('notes', item.name, item.detail, '');
+    }
+    return found;
   }
 
   // ---------------------------------------------------------------- GSTR-2B
@@ -166,6 +195,22 @@
   // Portal exports write the same heading as Central Tax(₹), Central Tax (₹) or Central tax.
   const heading = value => String(value).toLowerCase().replace(/\((?:₹|rs\.?|inr)\)|[₹*]/g, ' ').replace(/\s+/g, ' ').trim();
 
+  // One row can continue on the next line inside a quoted cell. A quote that never closes is treated as an ordinary character.
+  function csvRows(source, delimiter) {
+    const rows = []; let start = 0, quoted = false, empty = true;
+    for (let i = 0; i < source.length; i += 1) {
+      const char = source[i];
+      if (quoted) { if (char === '"') { if (source[i + 1] === '"') i += 1; else quoted = false; } }
+      else if (char === '"' && empty) { quoted = true; empty = false; }
+      else if (char === '\n') { rows.push(source.slice(start, i).replace(/\r$/, '')); start = i + 1; empty = true; }
+      else if (char === delimiter) empty = true;
+      else if (char.trim()) empty = false;
+    }
+    if (quoted) return source.split(/\r?\n/);
+    rows.push(source.slice(start));
+    return rows;
+  }
+
   function splitCsvLine(line, delimiter) {
     const out = []; let cur = ''; let quoted = false;
     for (let i = 0; i < line.length; i += 1) {
@@ -179,7 +224,7 @@
       else cur += char;
     }
     out.push(cur);
-    return out.map(value => value.trim());
+    return out.map(value => value.replace(/\s*\r?\n\s*/g, ' ').trim());
   }
 
   // Portal files add a time to some dates. A value that is not a real date is returned as typed.
@@ -209,8 +254,11 @@
   // Portal downloads name the taxes igst, cgst, sgst and cess. GSTR-1 style files use iamt, camt, samt and csamt inside itm_det.
   const taxKeys = { taxable: ['txval'], igst: ['igst', 'iamt'], cgst: ['cgst', 'camt'], sgst: ['sgst', 'samt'], cess: ['cess', 'csamt'] };
   const given = value => value !== undefined && value !== null && value !== '' && Number.isFinite(Number(value));
+  // Some tools write a single entry as an object instead of a list, or leave empty entries in a list.
+  const listOf = value => [value ?? []].flat(2).filter(item => item !== null && item !== undefined);
+  const isObject = value => Boolean(value) && typeof value === 'object';
   function documentTax(doc) {
-    const items = [doc.items ?? doc.itms ?? []].flat().filter(item => item && typeof item === 'object');
+    const items = [doc.items, doc.itms].map(list => listOf(list).filter(isObject)).find(list => list.length) ?? [];
     const values = {};
     let seen = false;
     for (const [name, keys] of Object.entries(taxKeys)) {
@@ -236,7 +284,7 @@
   // Sections other than B2B are not matched. Say so, because credit notes reduce the credit that can be claimed.
   function otherSections(docdata) {
     const notes = [];
-    const documents = (key, list) => [docdata[key] ?? []].flat().flatMap(supplier => supplier?.[list] ?? []);
+    const documents = (key, list) => listOf(docdata[key]).flatMap(supplier => listOf(supplier?.[list])).filter(isObject);
     for (const [key, amended] of [['cdnr', ''], ['cdnra', 'amended ']]) {
       const all = documents(key, 'nt');
       const credits = all.filter(note => !/^d/i.test(clean(note.typ ?? note.ntty)));
@@ -259,10 +307,11 @@
       let json;
       try { json = JSON.parse(source); } catch { return failed('This JSON file could not be read.'); }
       const data = json?.data ?? json ?? {};
-      const docdata = data.docdata ?? data;
+      const docdata = isObject(data.docdata) ? data.docdata : data;
       const rows = [], unreadable = [];
-      for (const supplier of [docdata.b2b ?? []].flat()) {
-        for (const inv of supplier?.inv ?? []) {
+      for (const supplier of listOf(docdata.b2b)) {
+        for (const inv of listOf(supplier.inv)) {
+          if (!isObject(inv)) { unreadable.push('an entry without details'); continue; }
           const { values, readable } = documentTax(inv);
           if (!readable) unreadable.push(clean(inv.inum) || 'no number');
           rows.push(row2b({ gstin: supplier.ctin, tradeName: supplier.trdnm, invoiceNo: inv.inum, date: inv.dt, value: inv.val, ...values, itc: inv.itcavl, reverse: inv.rev }));
@@ -274,8 +323,9 @@
       return parsed(rows, { period: clean(data.rtnprd), gstin: normalizeGstin(data.gstin), notes,
         errors: rows.length ? [] : ['No B2B invoices were found. Download GSTR-2B as JSON from the GST portal, or use the CSV columns shown.'] });
     }
-    const lines = source.split(/\r?\n/).filter(line => line.trim());
-    const delimiter = (lines[0].match(/\t/g) ?? []).length > (lines[0].match(/,/g) ?? []).length ? '\t' : ',';
+    const [top] = source.split(/\r?\n/, 1);
+    const delimiter = (top.match(/\t/g) ?? []).length > (top.match(/,/g) ?? []).length ? '\t' : ',';
+    const lines = csvRows(source, delimiter).filter(line => line.trim());
     const headerIndex = lines.findIndex(line => /gstin|ctin/i.test(line));
     if (headerIndex < 0) return failed('Add a header row with GSTIN of supplier, Invoice number, Invoice date, Taxable value and tax columns.');
     const headers = splitCsvLine(lines[headerIndex], delimiter).map(heading);
@@ -386,5 +436,5 @@
     };
   }
 
-  globalThis.ClarionGst = Object.freeze({ STATES, REFORM, normalizeGstin, checkDigit, validateGstin, stateOf, slabsFor, taxParts, invoiceChecks, parse2b, reconcile, sample2b, isoDate });
+  globalThis.ClarionGst = Object.freeze({ STATES, REFORM, normalizeGstin, checkDigit, validateGstin, stateOf, slabsFor, taxParts, invoiceChecks, approvalChecks, setOwner, parse2b, reconcile, sample2b, isoDate });
 })();

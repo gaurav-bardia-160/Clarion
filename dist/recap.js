@@ -28,13 +28,21 @@
     return { id: `week:${from}`, scope: 'week', from, to, label: `${label(from)} to ${label(to)}` };
   }
 
+  // Once PINs are in use, the person recording needs theirs. The pass is checked again here, inside the save.
+  function signed(file, values) {
+    const approvers = globalThis.ClarionApprovers;
+    if (!approvers?.list(file).length) return {};
+    if (!approvers.passed(file, values.author, values.pinPass)) throw new Error('Enter the PIN of the person recording this.');
+    return { pinChecked: true };
+  }
+
   function save(file, values, { id, revision, today = actions.today(), timestamp = new Date().toISOString(), newId = globalThis.crypto.randomUUID() } = {}) {
     const title = oneLine(values.title), details = text(values.details), author = oneLine(values.author), date = text(values.date);
     if (!title || title.length > 140 || details.length > 1000) throw new Error('Write what happened in up to 140 characters, and up to 1,000 characters of details.');
     if (!author || author.length > 80) throw new Error('Enter the name of the manager or head recording this.');
     if (!isDay(date) || date > today) throw new Error('Choose today or an earlier day.');
     const events = file.dayEvents ?? [];
-    const entry = { date, title, details, important: values.important === 'yes', ...(values.pinChecked === true ? { pinChecked: true } : {}) };
+    const entry = { date, title, details, important: values.important === 'yes', ...signed(file, values) };
     if (!id) {
       if (events.length >= maxEvents) throw new Error('The day log is full. Remove old events first.');
       return { ...file, dayEvents: [...events, { id: newId, ...entry, author, at: timestamp, revision: 1 }] };
@@ -48,11 +56,13 @@
     return current;
   }
   // Like a deleted record, a removed event leaves one line saying what was removed, when and by whom.
-  function remove(file, id, revision, author, timestamp = new Date().toISOString()) {
-    if (!oneLine(author)) throw new Error('Enter the name of the person removing this event.');
+  function remove(file, id, revision, values, timestamp = new Date().toISOString()) {
+    const author = oneLine(values.author);
+    if (!author) throw new Error('Enter the name of the person removing this event.');
+    signed(file, values);
     const current = find(file.dayEvents ?? [], id, revision);
     return { ...file, dayEvents: file.dayEvents.filter(item => item !== current),
-      removals: [...(file.removals ?? []), { type: 'Deleted', at: timestamp, count: 1, labels: [`event ${current.title}`], author: oneLine(author) }].slice(-200) };
+      removals: [...(file.removals ?? []), { type: 'Deleted', at: timestamp, count: 1, labels: [`event ${current.title}`], author }].slice(-200) };
   }
 
   const signature = events => JSON.stringify(events.map(item => [item.id, item.revision]));

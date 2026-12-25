@@ -16,24 +16,24 @@
   }
 
   // Password protection. The whole backup is encrypted, so a lost password cannot be recovered.
-  const SEALED = 'clarion-backup-encrypted', ROUNDS = 310000;
+  const SEALED = 'clarion-backup-encrypted', ROUNDS = 600000, OLD_ROUNDS = 310000;
   const encode = bytes => { let text = ''; for (let at = 0; at < bytes.length; at += 32768) text += String.fromCharCode(...bytes.subarray(at, at + 32768)); return btoa(text); };
   const decode = text => Uint8Array.from(atob(text), char => char.charCodeAt(0));
-  async function keyFor(password, salt) {
+  async function keyFor(password, salt, rounds) {
     const { subtle } = globalThis.crypto;
     const source = await subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
-    return subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: ROUNDS }, source, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    return subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: rounds }, source, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
   }
   async function seal(text, password) {
     if (String(password ?? '').length < 8) throw new Error('Use a backup password of at least 8 characters.');
     const salt = globalThis.crypto.getRandomValues(new Uint8Array(16)), iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
-    const data = await globalThis.crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await keyFor(password, salt), new TextEncoder().encode(text));
-    return JSON.stringify({ format: SEALED, version: VERSION, salt: encode(salt), iv: encode(iv), data: encode(new Uint8Array(data)) });
+    const data = await globalThis.crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await keyFor(password, salt, ROUNDS), new TextEncoder().encode(text));
+    return JSON.stringify({ format: SEALED, version: VERSION, rounds: ROUNDS, salt: encode(salt), iv: encode(iv), data: encode(new Uint8Array(data)) });
   }
   const sealed = text => /^\uFEFF?\s*\{\s*"format"\s*:\s*"clarion-backup-encrypted"/.test(String(text).slice(0, 200));
   async function unseal(text, password) {
     let source, key;
-    try { source = JSON.parse(String(text).replace(/^\uFEFF/, '')); key = await keyFor(String(password ?? ''), decode(source.salt)); }
+    try { source = JSON.parse(String(text).replace(/^\uFEFF/, '')); const rounds = source.rounds ?? OLD_ROUNDS; if (!Number.isInteger(rounds) || rounds < 1 || rounds > 5000000) throw new Error('Unreadable.'); key = await keyFor(String(password ?? ''), decode(source.salt), rounds); }
     catch { throw new Error('This backup is damaged. Nothing was changed.'); }
     try { return new TextDecoder().decode(await globalThis.crypto.subtle.decrypt({ name: 'AES-GCM', iv: decode(source.iv) }, key, decode(source.data))); }
     catch { throw new Error('The password is wrong, or the backup is damaged. Nothing was changed.'); }

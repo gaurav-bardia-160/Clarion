@@ -14,13 +14,14 @@
   const commitments = globalThis.RelayCommitments;
   const backup = globalThis.ClarionBackup;
   const approvers = globalThis.ClarionApprovers;
+  const account = globalThis.ClarionAccount;
   const views = { 'my-work': 'My work', desk: 'Order desk', impact: 'Business impact', actions: 'Action queue', recap: 'Day recap', handover: 'Shift handover', guides: 'Problem guides',
     intake: 'Universal import', records: 'Business records', planning: 'Scenario planning', verification: 'Invoice verification',
-    commitments: 'Commitments', suppliers: 'Supplier evidence', ...(globalThis.ClarionGrowth?.VIEWS ?? {}) };
+    commitments: 'Commitments', suppliers: 'Supplier evidence', preferences: 'Preferences', privacy: 'Privacy and backup', ...(globalThis.ClarionGrowth?.VIEWS ?? {}) };
   const state = { mode: 'work', data: null, sample: null, staged: [], error: '', busy: false, notice: '', selected: '', typeFilter: '', query: '', issueFilter: 'Open', actionFilter: 'Active' };
   const personPreference = 'relay-work-person-v1';
   function savedPerson() {
-    try { return (localStorage.getItem(personPreference) ?? '').slice(0, 80); } catch { return ''; }
+    try { return (account.settings.get(personPreference) ?? '').slice(0, 80); } catch { return ''; }
   }
   state.workPerson = savedPerson();
   state.attentionFilter = 'All';
@@ -51,6 +52,7 @@
 
   function refresh() { if (host && (views[host.route()] || host.route() === 'overview')) host.refresh(); }
   function announce(text) { host.announce(text); }
+  globalThis.ClarionGst?.setOwner(() => globalThis.ClarionGrowth?.owner(state.mode === 'example') ?? {});
   function loaded() {
     if (state.data || loading) return;
     loading = memory.load('work').then(file => { state.data = file; }, error => { state.error = `Local records are unavailable. ${error.message}`; state.data = memory.blank(); })
@@ -82,7 +84,13 @@
     let keepDraft = false;
     try {
       let before;
-      const apply = file => { before = file; return transform(file); };
+      const apply = file => {
+        before = file;
+        const next = transform(file), by = account.who();
+        // New lines in the history say who was signed in.
+        if (!by || !next?.events || next.events === file.events) return next;
+        return { ...next, events: next.events.map((event, index) => index < file.events.length || event.by ? event : { ...event, by }) };
+      };
       if (mode === 'example') state.sample = apply(state.sample);
       else { state.data = await memory.write('work', apply); channel?.postMessage('updated'); void protectStorage(); queueAutoBackup(); }
       success?.(before, mode === 'example' ? state.sample : state.data);
@@ -281,7 +289,7 @@
       <section class="panel business-panel"><div class="panel-heading"><h2>Business memory</h2></div><div class="business-body memory-summary"><dl><div><dt>Approved specification baselines</dt><dd>${result.specsBySku.size}</dd></div><div><dt>Suppliers in transaction history</dt><dd>${knownSuppliers.size}</dd></div><div><dt>Recorded review decisions</dt><dd>${file.reviewHistory.length}</dd></div></dl>
         <h3>Recurring confirmed findings</h3>${[...repeats.values()].some(item => item.count > 1) ? `<ul class="plain-list">${[...repeats.values()].filter(item => item.count > 1).sort((a, b) => b.count - a.count).slice(0, 6).map(item => `<li><strong>${esc(item.title)}</strong><br>${esc(item.supplier || 'Across product or order records')} · ${item.count} distinct reviewed occurrences</li>`).join('')}</ul>` : '<p class="muted-copy">Repeated issues appear after reviewers confirm distinct occurrences.</p>'}
         ${file.reviewHistory.length ? `<h3>Latest decisions</h3><ul class="plain-list">${file.reviewHistory.slice(-4).reverse().map(item => `<li>${esc(item.status)} · ${esc(item.title)}<br><small>${esc(item.author)} · ${esc(item.note)}</small></li>`).join('')}</ul>` : ''}</div></section></div>
-      ${state.editing || selected ? recordDetail(file, selected, result) : ''}${backupPanel(file)}`;
+      ${state.editing || selected ? recordDetail(file, selected, result) : ''}${backupNote(file)}`;
   }
 
   const backupKey = 'clarion-last-backup-v1';
@@ -365,6 +373,32 @@
         <div class="page-actions"><button class="button button-outline button-small" name="method" value="save">Save PIN</button>${people.length ? '<button class="button button-outline button-small" name="method" value="remove">Remove person</button>' : ''}</div></form></div></section>`;
   }
 
+  // The backup itself is in Settings. The reminder stays next to the records it protects.
+  function backupNote(file) {
+    if (state.mode === 'example' || account.refusal('backup-save')) return '';
+    const last = lastBackup(), late = file.records.length && (last === null || Date.now() - last > 7 * 864e5);
+    return `<p class="${late ? 'business-notice warn' : 'muted-copy'}">${late ? 'These records have no recent backup. ' : ''}Backup, archive and approval PINs are in <a class="business-link" href="#privacy">Settings</a>.</p>`;
+  }
+
+  function preferencesPage(file) {
+    const theme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+    return `${headline('Preferences', 'How Clarion looks and what it knows about your business.')}
+      <section class="panel business-panel" aria-labelledby="look-title"><div class="panel-heading"><h2 id="look-title">Appearance</h2></div><div class="business-body"><div class="filters" role="group" aria-labelledby="look-title">
+        ${[['light', 'Light'], ['dark', 'Dark']].map(([id, label]) => `<button type="button" class="filter ${theme === id ? 'active' : ''}" data-theme-choice="${id}" aria-pressed="${theme === id}">${label}</button>`).join('')}</div></div></section>
+      ${globalThis.ClarionGrowth?.section('settings', file, growthContext()) ?? ''}`;
+  }
+
+  function privacyPage(file) {
+    const reason = account.refusal('backup-save');
+    return `${headline('Privacy and backup', 'Where your data is, and how to keep a copy.')}
+      <section class="panel business-panel" aria-labelledby="privacy-title"><div class="panel-heading"><h2 id="privacy-title">Your data stays on this computer</h2></div><div class="business-body"><ul class="plain-list">
+        <li>Clarion works without internet. Bills, orders and logins are kept in this browser, on this computer.</li>
+        <li>Nothing is sent to us. A message leaves only when you press WhatsApp or Email.</li>
+        ${account.exists() ? '<li>The saved records are encrypted. Without a password or the recovery code nobody can open them, including us, so keep a backup too.</li><li>Backup files are readable by anyone unless you save them with a password.</li>' : '<li>The saved records are not encrypted. Create an account to encrypt them.</li>'}
+        <li>Roles are kept by the app on this computer. Give a login only to people you trust, and use a password on the computer itself.</li></ul></div></section>
+      ${reason ? info('Only the owner can back up, restore or archive records.') : state.mode === 'example' ? info('This is sample data. Go back to your data to use backup, archive and approval PINs.') : backupPanel(file)}`;
+  }
+
   function backupPanel(file) {
     if (state.mode === 'example') return '';
     const last = lastBackup(), days = last === null ? null : Math.floor((Date.now() - last) / 864e5);
@@ -401,12 +435,12 @@
         <div class="page-actions">${button('Delete permanently', 'delete-confirm', `data-record-id="${esc(record.id)}" data-revision="${record.revision ?? 0}"`)}${button('Keep it', 'delete-cancel')}</div></div>` : ''}
       ${state.editing ? `<form class="business-form edit-form" data-business-form="record-edit" data-record-id="${esc(record?.id)}" data-record-revision="${esc(record?.revision)}" data-record-kind="${esc(kind)}">
         ${record ? '' : `<div class="business-field"><label for="new-record-type">Record type</label><select id="new-record-type">${typeOptions(kind)}</select></div>`}<div class="record-fields">${editFields(kind, record?.fields ?? {})}</div><button class="button button-dark button-small">Save and check impact</button></form>` : `<dl class="field-readout">${Object.entries(record.fields).map(([key, value]) => `<div><dt>${esc(core.fieldLabels[key])}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>`}
-      ${record?.type === 'spec' && (record.approved ? `<p>${badge('Approved baseline', 'green')}</p>` : `<form class="business-form decision-form" data-business-form="approve-spec" data-record-id="${esc(record.id)}" data-record-revision="${esc(record.revision)}"><p class="muted-copy">Approve this revision to use it as the comparison baseline. Existing approvals remain active until then.</p><label>Reviewer<input name="author" maxlength="80" required></label><label>Approval note<input name="note" maxlength="500" required></label>${verification.pinBox(file, 'Specification reviewer PIN')}<button class="button button-outline button-small">Approve specification</button></form>`)}
+      ${record?.type === 'spec' ? (record.approved ? `<p>${badge('Approved baseline', 'green')}</p>` : `<form class="business-form decision-form" data-business-form="approve-spec" data-record-id="${esc(record.id)}" data-record-revision="${esc(record.revision)}"><p class="muted-copy">Approve this revision to use it as the comparison baseline. Existing approvals remain active until then.</p><label>Reviewer<input name="author" maxlength="80" required></label><label>Approval note<input name="note" maxlength="500" required></label>${verification.pinBox(file, 'Specification reviewer PIN')}<button class="button button-outline button-small">Approve specification</button></form>`) : ''}
       ${record?.type === 'quote' && !state.editing ? verification.quotePanel(file, record, ui) : ''}
       ${transactions.length ? `<h3 class="record-subheading">Supplier history</h3><p class="muted-copy">${transactions.filter(item => item.type === 'quote').length} quotes · ${transactions.filter(item => item.type === 'invoice').length} invoices · ${transactions.filter(item => item.type === 'payment').length} payment records</p>
         ${button('Review supplier evidence', 'open-supplier', `data-supplier="${esc(supplier)}"`)}` : ''}
       ${related.length ? `<h3 class="record-subheading">Related records</h3><ul class="plain-list">${related.slice(0, 20).map(link => { const id = link.a === record.id ? link.b : link.a; return `<li>${recordLink(id, summary(byId(file, id)))} · ${esc(link.basis)} ${badge(link.confidence, link.confidence === 'Matched' ? 'green' : 'blue')}</li>`; }).join('')}</ul>` : ''}
-      ${history.length ? `<details class="record-revisions"><summary>Revision history</summary><ul class="plain-list">${history.map(event => `<li><strong>${esc(event.type)}</strong> · ${esc(new Date(event.at).toLocaleString())}${event.changed?.length ? ` · ${esc(event.changed.slice(0, 8).map(key => `${core.fieldLabels[key]}: ${event.record.fields[key] || 'cleared'}`).join(' · '))}` : ''}${event.note ? `<br>${esc(event.author)} · ${esc(event.note)}` : ''}</li>`).join('')}</ul></details>` : ''}</div></section>`;
+      ${history.length ? `<details class="record-revisions"><summary>Revision history</summary><ul class="plain-list">${history.map(event => `<li><strong>${esc(event.type)}</strong> · ${esc(new Date(event.at).toLocaleString())}${event.by ? ` · by ${esc(event.by)}` : ''}${event.changed?.length ? ` · ${esc(event.changed.slice(0, 8).map(key => `${core.fieldLabels[key]}: ${event.record.fields[key] || 'cleared'}`).join(' · '))}` : ''}${event.note ? `<br>${esc(event.author)} · ${esc(event.note)}` : ''}</li>`).join('')}</ul></details>` : ''}</div></section>`;
   }
 
   function deskPage(file) {
@@ -537,6 +571,7 @@
       planning: current => planningPage(current) + (globalThis.ClarionGrowth?.section('prices', current, growthContext()) ?? ''),
       recap: () => recap.render(file, ui, state), handover: () => shiftBoard.render(file, ui, state), guides: () => guides.render(file, ui, state),
       verification: () => verification.render(file, ui, state), commitments: () => commitments.render(file, ui, state),
+      preferences: preferencesPage, privacy: privacyPage,
       suppliers: () => globalThis.RelaySuppliers.render(file, { ...ui, headline: (title, desc) => ui.headline(title, desc) + (globalThis.ClarionGrowth?.section('scorecard', file, growthContext()) ?? '') }, state) }[view] ?? (current => globalThis.ClarionGrowth.render(view, current, growthContext())))(file);
     return `<div class="business-view" aria-busy="${state.busy}">${state.error ? info(state.error, 'warn') : ''}${state.notice ? info(state.notice) : ''}${state.busy ? info('Processing local records…') : ''}${content}</div>`;
   }
@@ -641,7 +676,8 @@
     state.busy = false; refresh();
   }
 
-  function focusDetail() { document.getElementById('business-record-detail')?.focus(); }
+  // Never takes the cursor from someone who has already started typing in the record.
+  function focusDetail() { const detail = document.getElementById('business-record-detail'); if (detail && !(detail.contains(document.activeElement) && document.activeElement.matches('input, select, textarea'))) detail.focus(); }
   function focusCard(attribute, id, page) {
     setTimeout(() => {
       if (host.route() !== page) return;
@@ -682,6 +718,7 @@
     const action = element.dataset.business;
     if ((state.busy || state.commitmentBusy || state.recapBusy) && ['mode', 'confirm-import', 'clear-inbox', 'toggle-row'].includes(action)) return;
     const file = data();
+    if (refused(action)) return;
     switch (action) {
       case 'mode':
         if (state.staged.length) { state.error = 'Save or clear the current import before switching workspaces.'; refresh(); return; }
@@ -954,6 +991,7 @@
   }
 
   async function openBackup(file, password) {
+    if (refused('backup-restore')) return;
     if (!file) return;
     state.error = ''; state.notice = ''; state.restore = null;
     try {
@@ -1053,12 +1091,19 @@
 
   // These save an approval, so they need the approver's PIN once PINs are in use.
   const guarded = new Set(['approve-quote', 'verify-invoice', 'manager-review', 'draft-invoice-policy', 'publish-invoice-policy', 'approve-spec', 'approver-save', 'recap-event']);
+  function refused(action) {
+    const reason = account.refusal(action);
+    if (reason) { state.error = reason; state.notice = ''; refresh(); announce(reason); }
+    return Boolean(reason);
+  }
   function submit(form, submitter) {
-    if (state.busy || state.checkingPin) return;
+    if (state.busy || state.checkingPin || refused(form.dataset.businessForm)) return;
+    // A signed-in person can only decide under their own name.
+    if (account.who() && account.NAMED.includes(form.dataset.businessForm) && form.elements.author) form.elements.author.value = account.who();
     if (!guarded.has(form.dataset.businessForm) || !approvers.list(data()).length) { perform(form, submitter); return; }
     state.checkingPin = true;
     form.querySelector('.save-error')?.remove();
-    approvers.verify(data(), form.elements.author.value, form.elements.pin?.value ?? '').then(() => { state.checkingPin = false; perform(form, submitter, true); }, error => {
+    approvers.verify(data(), form.elements.author.value, form.elements.pin?.value ?? '').then(({ pass }) => { state.checkingPin = false; perform(form, submitter, pass); }, error => {
       state.checkingPin = false;
       form.insertAdjacentHTML('afterbegin', `<p class="business-notice warn save-error" role="alert">${esc(error.message)}</p>`);
       const box = form.elements.pin;
@@ -1088,12 +1133,12 @@
     refresh(); announce(state.error || state.notice);
   }
 
-  function perform(form, submitter, pinChecked = false) {
+  function perform(form, submitter, pinPass = null) {
     if (state.busy) return;
     const formData = submitter ? new FormData(form, submitter) : new FormData(form);
     const values = Object.fromEntries(formData);
-    delete values.pinChecked;
-    if (pinChecked) values.pinChecked = true;
+    delete values.pinPass;
+    if (pinPass) values.pinPass = pinPass;
     const file = data();
     const action = form.dataset.businessForm;
     state.error = ''; state.notice = '';
@@ -1155,14 +1200,14 @@
         state.workPerson = String(values.person ?? '').trim().slice(0, 80);
         state.workFilter = 'My assignments';
         if (state.mode === 'work') {
-          try { localStorage.setItem(personPreference, state.workPerson); } catch { /* Use the selection for this visit. */ }
+          try { account.settings.set(personPreference, state.workPerson); } catch { /* Use the selection for this visit. */ }
         }
         refresh(); break;
       case 'recap-date': keepRecapDraft(); state.recap = { ...state.recap, date: values.date }; refresh(); break;
       case 'recap-event': {
         const { id } = form.dataset, revision = Number(form.dataset.revision);
-        if (!id) state.recapDraft = { ...values, pin: undefined };
-        commit(current => id && values.method === 'remove' ? recap.remove(current, id, revision, values.author) : recap.save(current, values, { id, revision }), () => {
+        if (!id) state.recapDraft = { ...values, pin: undefined, pinPass: undefined };
+        commit(current => id && values.method === 'remove' ? recap.remove(current, id, revision, values) : recap.save(current, values, { id, revision }), () => {
           state.recapAuthor = values.author;
           if (id && values.method === 'remove') { state.notice = 'Event removed.'; return; }
           if (!id) state.recapDraft = null;
@@ -1227,6 +1272,10 @@
           else if (recordIdentities(current).get(record)) {
             throw new Error('This reference is already saved. Edit that record to save a revision.');
           }
+          // The same rule as an import. A problem that was already in the saved record does not stop someone correcting another field.
+          const known = existing ? core.problems(kind, byId(current, recordId)?.fields ?? {}) : [];
+          const fresh = core.problems(kind, record.fields).filter(text => !known.includes(text));
+          if (fresh.length) throw new Error(`Not saved. ${fresh.join(' ')}`);
           return memory.save(current, [record], { replace: true });
         }, (before, after) => { state.effect = memory.effect(before, after, [record.id]); state.notice = before.version === after.version ? 'The record was unchanged.' : 'Record saved. Related checks updated.'; state.selected = record.id; state.editing = false; });
         break;
@@ -1235,7 +1284,7 @@
         const { recordId: id, recordRevision } = form.dataset;
         commit(current => {
           requireRecordVersion(current, id, recordRevision);
-          return memory.approve(current, id, values.author.trim(), values.note.trim());
+          return memory.approve(current, id, values.author.trim(), values.note.trim(), values.pinPass);
         }, (before, after) => { state.effect = memory.effect(before, after, [id]); state.notice = 'Specification approved. Related checks recalculated.'; });
         break;
       }

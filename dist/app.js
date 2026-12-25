@@ -33,6 +33,7 @@
     tag: '<path d="M4 4h8l8 8-8 8-8-8z"/><circle cx="8.3" cy="8.3" r="1.2"/>',
     todo: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12.3 2.8 2.7L16 9.3"/>',
     folder: '<path d="M3.5 6h6l2 2.5h9V19h-17z"/>',
+    settings: '<path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/>',
     moon: '<path d="M19.5 14.2A8 8 0 0 1 9.8 4.5a8 8 0 1 0 9.7 9.7z"/>',
     rupee: '<path d="M7 5h10M7 9h10M8.5 5c3.5 0 5 1.6 5 4s-1.8 4-5 4H7l7 6"/>'
@@ -76,7 +77,7 @@
 
   function route() {
     const id = location.hash.slice(1);
-    return byId(id) || Object.hasOwn(business.views, id) || ['automation', 'case', 'sample-case'].includes(id) ? id : 'overview';
+    return byId(id) || Object.hasOwn(business.views, id) || ['automation', 'case', 'sample-case', 'settings', 'people'].includes(id) ? id : 'overview';
   }
 
   function navigate(id) {
@@ -134,6 +135,13 @@
       ['records', 'All records', 'invoice', 'Find any saved order, quote, bill, delivery or payment.'],
       ['automation', 'Auto import', 'folder', 'Read new files from a folder on their own.'],
       ['case', 'Saved checks', 'history', 'Results you saved from the quick checks.']
+    ] },
+    // Settings sits at the foot of the menu, away from the daily pages.
+    { name: 'Settings', icon: 'settings', foot: true, pages: [
+      ['settings', 'Account', 'people', 'Your name, email, password and recovery code.'],
+      ['people', 'People and roles', 'people', 'Add your staff and choose what each person can do.'],
+      ['preferences', 'Preferences', 'settings', 'Light or dark, your GSTIN and the language of supplier messages.'],
+      ['privacy', 'Privacy and backup', 'folder', 'Where your data is kept, backups, archive and approval PINs.']
     ] }
   ];
   const pageOf = id => id === 'sample-case' ? 'case' : id;
@@ -145,8 +153,10 @@
     const current = sectionOf(id);
     const page = pageOf(id);
     const menu = $('#navigation');
-    if (!menu.firstElementChild) menu.innerHTML = navigation.map(section => `<a href="#${section.pages[0][0]}" class="nav-link" data-section="${section.name}">${icon(section.icon)}<span>${section.name}</span></a>`).join('');
-    for (const link of $$('.nav-link', menu)) {
+    const foot = $('#settings-nav');
+    const links = sections => sections.map(section => `<a href="#${section.pages[0][0]}" class="nav-link" data-section="${section.name}">${icon(section.icon)}<span>${section.name}</span></a>`).join('');
+    if (!menu.firstElementChild) { menu.innerHTML = links(navigation.filter(section => !section.foot)); foot.innerHTML = links(navigation.filter(section => section.foot)); }
+    for (const link of [...$$('.nav-link', menu), ...$$('.nav-link', foot)]) {
       const active = link.dataset.section === current.name;
       link.classList.toggle('is-active', active);
       if (active) link.setAttribute('aria-current', 'page');
@@ -322,12 +332,13 @@
     const isCase = id === 'case' || id === 'sample-case';
     renderNav(id);
     $('#breadcrumb').textContent = sectionOf(id).name;
-    root.innerHTML = tool ? workbench(tool) : isCase ? casePage(id === 'sample-case') : id === 'automation' ? automation.render() : Object.hasOwn(business.views, id) ? business.render(id) : overview();
+    root.innerHTML = tool ? workbench(tool) : isCase ? casePage(id === 'sample-case') : id === 'automation' ? automation.render() : id === 'settings' ? globalThis.ClarionAccount.renderAccount() : id === 'people' ? globalThis.ClarionAccount.renderPeople() : Object.hasOwn(business.views, id) ? business.render(id) : overview();
     if (state.completed && id === 'overview') {
       root.insertAdjacentHTML('afterbegin', `<div class="complete-banner" role="status">${icon('check')}<span>Tour finished.</span><a class="button button-outline button-small" href="#sample-case">See sample checks</a><button class="text-button" data-action="dismiss">Dismiss</button></div>`);
     }
     if (id === 'overview') $('#home-actions').prepend(...$$('.attention-panel .page-actions > :not(a)'));
     globalThis.ClarionWords.apply(root);
+    globalThis.ClarionAccount.fit(root);
     root.classList.toggle('is-entering', changedPage);
     if (id === 'overview' || id === 'report') countMoney();
     if (changedPage) closeMenu();
@@ -731,6 +742,7 @@
   narrowLayout.addEventListener('change', event => { if (!event.matches && closeMenu()) root.focus({ preventScroll: true }); });
   window.addEventListener('resize', updateTables);
   const finder = $('#tool-finder');
+  if (/Mac/i.test(navigator.platform)) { $('#find-tool kbd').textContent = '⌘ K'; $('#find-tool').title = 'Search (⌘K)'; }
   const finderQuery = $('#finder-query');
   const workspacePages = navigation.flatMap(({ name, pages }) => pages.filter(([id]) => !byId(id)).map(([id, title, glyph, desc]) =>
     ({ id, title, icon: glyph, desc, group: name })));
@@ -1010,5 +1022,6 @@
   business.connect({ route, navigate, refresh: render, announce, read: extractDocument, export: exportCsv, legacy: openLegacy,
     searchUpdated: () => { if (finder.open && finderQuery.value.trim()) renderFinder(); } });
   void automation.connect({ route, refresh: render, announce, read: extractDocument, review: business.reviewAutomation });
+  globalThis.ClarionAccount.onChange(render);
   render();
 })();

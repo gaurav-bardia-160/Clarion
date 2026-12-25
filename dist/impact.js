@@ -692,15 +692,30 @@
       const total = amount(item.fields.total), currency = currencyOf(item.fields);
       return total > 0 && currency ? `${currency}:${total}` : '';
     });
+    // Pairs worth comparing: the values are sorted, so each bill meets only those within the distance. The pairs come back in saved order.
+    const nearby = (group, valueOf, distance, agree) => {
+      const items = group.map((record, index) => ({ record, index, value: valueOf(record) })).filter(item => item.value !== null).sort((a, b) => a.value - b.value || a.index - b.index);
+      const pairs = [];
+      for (let i = 0; i < items.length; i += 1) for (let j = i + 1; j < items.length && items[j].value - items[i].value <= distance; j += 1) {
+        const [first, second] = items[i].index < items[j].index ? [items[i], items[j]] : [items[j], items[i]];
+        if (agree(first.record, second.record)) pairs.push([first, second]);
+      }
+      return pairs.sort((a, b) => a[0].index - b[0].index || a[1].index - b[1].index).map(([a, b]) => [a.record, b.record]);
+    };
+    const invoiceKeys = new Map(invoices.map(item => [item, { seller: supplierKey(item.fields.supplier), order: item.fields.orderId ? ref(item.fields.orderId) : '' }]));
+    const sameOrder = (a, b) => { const left = invoiceKeys.get(a).order, right = invoiceKeys.get(b).order; return !left || !right || left === right; };
+    // Each pair of supplier names is compared once, however many bills they have.
+    const alike = new Map();
+    const alikeNames = (a, b) => {
+      const id = a < b ? `${a}\n${b}` : `${b}\n${a}`;
+      if (!alike.has(id)) alike.set(id, nameSimilarity(a, b) >= .62);
+      return alike.get(id);
+    };
     for (const group of invoiceAmounts.values()) {
-      for (let i = 0; i < group.length; i += 1) for (const second of group.slice(i + 1)) {
-        const first = group[i];
+      if (group.length < 2) continue;
+      for (const [first, second] of nearby(group.filter(item => item.fields.supplier), item => date(item.fields.date), 3 * 864e5,
+        (a, b) => sameOrder(a, b) && (invoiceKeys.get(a).seller === invoiceKeys.get(b).seller || alikeNames(a.fields.supplier, b.fields.supplier)))) {
         const a = first.fields, b = second.fields;
-        const dateA = date(a.date), dateB = date(b.date);
-        if (dateA === null || dateB === null || Math.abs(dateA - dateB) > 3 * 864e5 || !a.supplier || !b.supplier) continue;
-        const direct = supplierKey(a.supplier) === supplierKey(b.supplier);
-        const similar = nameSimilarity(a.supplier, b.supplier) >= .62;
-        if (!direct && !similar || a.orderId && b.orderId && ref(a.orderId) !== ref(b.orderId)) continue;
         link(first, second, 'Same amount, nearby dates and similar supplier names', 'Possible');
         issue('invoice-repeat', 'Two invoices may describe the same charge', [`${first.label} from ${a.supplier} and ${second.label} from ${b.supplier}.`, `Same total and dates within three days (${a.date}, ${b.date}).`], [first, second], 'Compare the source documents, line items and payment history before posting either copy.', 'Possible', { cents: amount(a.total), currency: currencyOf(a), label: 'Potential repeat charge' });
       }
@@ -708,8 +723,9 @@
 
     // The same bill sent again later usually keeps most of its number: 104, INV-104, INV-104A.
     const numbered = groupBy(invoices, item => supplierKey(item.fields.supplier) && numberCore(item.fields.invoiceId).length ? `${supplierKey(item.fields.supplier)}|${numberCore(item.fields.invoiceId).at(-1)}` : '');
-    for (const group of numbered.values()) for (let i = 0; i < group.length; i += 1) for (const second of group.slice(i + 1)) {
-      const first = group[i], a = first.fields, b = second.fields;
+    for (const group of numbered.values()) if (group.length > 1) for (const [first, second] of nearby(group, item => amount(item.fields.total), 100,
+      (a, b) => sameOrder(a, b) && similarNumber(a.fields.invoiceId, b.fields.invoiceId))) {
+      const a = first.fields, b = second.fields;
       const left = amount(a.total), right = amount(b.total), currency = currencyOf(a);
       if (!(left > 0) || !(right > 0) || !currency || currency !== currencyOf(b) || Math.abs(left - right) > 100 || !similarNumber(a.invoiceId, b.invoiceId)) continue;
       const dateA = date(a.date), dateB = date(b.date);

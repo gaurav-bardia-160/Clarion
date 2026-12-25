@@ -250,15 +250,36 @@
     };
   }
 
-  // Figures the model wrote that are not in the facts it was given. Small counts such as "two bills" are left alone.
-  function unsupported(text, known) {
-    const digits = value => (String(value).match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map(item => Number(item.replace(/,/g, '')));
-    const allowed = new Set(digits(known));
-    return [...new Set(digits(text).filter(value => value >= 10 && !allowed.has(value)))];
+  // Figures the model wrote that are not in the facts it was given, in digits or in words. Small counts such as "two bills" are left
+  // alone, because the model may count the listed items itself.
+  const SMALL = Object.fromEntries('zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ').map((word, value) => [word, value]));
+  const TENS = Object.fromEntries('twenty thirty forty fifty sixty seventy eighty ninety'.split(' ').map((word, index) => [word, (index + 2) * 10]));
+  const SCALE = { hundred: 100, thousand: 1e3, lakh: 1e5, lakhs: 1e5, lac: 1e5, lacs: 1e5, million: 1e6, crore: 1e7, crores: 1e7, हज़ार: 1e3, हजार: 1e3, लाख: 1e5, करोड़: 1e7 };
+  function figures(text) {
+    const found = [], tokens = String(text).toLowerCase().match(/\d[\d,]*(?:\.\d+)?|[a-z]+|[\u0900-\u097f]+|[^\s\w]/gu) ?? [];
+    let total = 0, part = 0, open = false;
+    const close = () => { if (open) found.push(Math.round((total + part) * 100) / 100); total = 0; part = 0; open = false; };
+    tokens.forEach((token, index) => {
+      const number = /^\d/.test(token) ? Number(token.replace(/,/g, '')) : SMALL[token] ?? TENS[token];
+      if (number !== undefined) {
+        // "ninety five" is one figure. Two figures side by side are not.
+        if (open && !(part % 100 >= 20 && part % 10 === 0 && number < 10 && !/^\d/.test(token)) && !(part % 100 === 0 && number < 100 && (part || total) && !/^\d/.test(token))) close();
+        part += number; open = true;
+      } else if (SCALE[token] && open) {
+        if (SCALE[token] === 100) part *= 100; else { total += part * SCALE[token]; part = 0; }
+      } else if (!(open && (token === 'and' || token === '-') && (SMALL[tokens[index + 1]] !== undefined || TENS[tokens[index + 1]] !== undefined))) close();
+    });
+    close();
+    return found;
+  }
+  // A figure from the question is not proof. Percentages, days and years may be repeated; an amount has to be in the records.
+  function unsupported(text, known, question = '') {
+    const allowed = new Set([...figures(known), ...figures(question).filter(value => value < 100 || value >= 1990 && value <= 2100 && Number.isInteger(value))]);
+    return [...new Set(figures(text).filter(value => value >= 10 && !allowed.has(value)))];
   }
 
   async function local(question, file, context = {}, request = globalThis.fetch) {
-    if (/\b(?:tell|write|make|give|create|compose|invent)\b[^.?!]{0,60}\b(?:story|stories|poem|poems|joke|jokes|essay|song|songs|lyrics|fiction|novel|recipe|recipes|movie|movies|film|films|game|games)\b|\b(?:weather|forecast|horoscope|astrology|homework)\b|कहानी|कविता|मौसम|વાર્તા|કવિતા|હવામાન/i.test(String(question ?? ''))) return null;
+    if (/\b(?:tell|write|make|give|create|compose|invent)\b[^.?!]{0,60}\b(?:story|stories|poem|poems|joke|jokes|essay|song|songs|lyrics|fiction|novel|recipe|recipes|movie|movies|film|films|game|games|haikus?|riddles?)\b|\b(?:fun facts?|trivia|python|javascript|source code|computer program|sql query)\b|\b(?:weather|forecast|horoscope|astrology|homework)\b|कहानी|कविता|मौसम|વાર્તા|કવિતા|હવામાન/i.test(String(question ?? ''))) return null;
     const options = { credentials: 'omit', redirect: 'error', cache: 'no-store' };
     try {
       const response = await request(endpoint + '/api/tags', { ...options, signal: AbortSignal.timeout(1500) });
@@ -274,7 +295,7 @@
       if (!response.ok) return null;
       const result = await response.json();
       const text = String(result.message?.content ?? '').trim().slice(0, 1200);
-      const invented = unsupported(text, `${known} ${question}`);
+      const invented = unsupported(text, known, question);
       const warning = invented.length ? `Do not rely on this answer: ${invented.slice(0, 4).map(value => value.toLocaleString('en-IN')).join(', ')} ${invented.length === 1 ? 'is' : 'are'} not in your records. ` : '';
       return text ? { intent: 'local', question, title: 'Answer from the local model', text, unsupported: invented, note: `${warning}Written by the local model from workspace facts. Check the linked pages before acting.`, links: [['Owner report', 'report']] } : null;
     } catch { return null; }

@@ -26,6 +26,8 @@ const asFile = (name, text) => ({ name, mimeType: 'application/json', buffer: Bu
     browser = await chromium.launch({ executablePath: process.env.RELAY_CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true,
       args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });
     const context = await browser.newContext({ viewport: { width: 1440, height: 950 }, acceptDownloads: true });
+    // These checks are about the app behind the login page. tests/account.cjs covers the login page.
+    await context.addInitScript(() => { try { localStorage.setItem('clarion-account-v1', '{"skipped":true}'); } catch { /* A blank page has no storage. */ } });
     const page = await context.newPage();
     page.setDefaultTimeout(9500);
     const unexpected = [];
@@ -88,12 +90,14 @@ BAD-1,Bad Dates Ltd,12/31/2026,100,,,18,118,,`);
 
     // Backup, clear a field, restore.
     await page.goto(`${url}#records`);
+    await main.getByText('These records have no recent backup.', { exact: false }).getByRole('link', { name: 'Settings' }).click();
     await main.getByText('No backup saved yet.', { exact: true }).waitFor();
     const download = page.waitForEvent('download');
     await main.getByRole('button', { name: 'Save a backup' }).click();
     const path = await (await download).path();
     const saved = readFileSync(path, 'utf8');
     assert.equal(JSON.parse(saved).workspace.records.length, 2);
+    await page.goto(`${url}#records`);
     await main.getByRole('link', { name: 'IND-845', exact: true }).click();
     const detail = page.locator('#business-record-detail');
     await detail.getByRole('button', { name: 'Edit record' }).click();
@@ -101,6 +105,7 @@ BAD-1,Bad Dates Ltd,12/31/2026,100,,,18,118,,`);
     await detail.getByRole('button', { name: 'Save and check impact' }).click();
     await main.getByText('Record saved. Related checks updated.').waitFor();
     assert.equal(await detail.locator('.field-readout').getByText(seller).count(), 0);
+    await page.goto(`${url}#privacy`);
     await page.locator('#backup-file').setInputFiles(asFile('notes.json', '{"a":1}'));
     await main.getByText(/This file is not a Clarion backup/).waitFor();
     await page.locator('#backup-file').setInputFiles(asFile('clarion-backup.json', saved));
@@ -110,6 +115,7 @@ BAD-1,Bad Dates Ltd,12/31/2026,100,,,18,118,,`);
     await main.getByRole('button', { name: 'Replace my records' }).click();
     assert.match((await safety).suggestedFilename(), /^clarion-before-restore-/);
     await main.getByText('2 records restored.', { exact: true }).waitFor();
+    await page.goto(`${url}#records`);
     await page.reload();
     await main.getByRole('link', { name: 'IND-845', exact: true }).click();
     await detail.locator('.field-readout').getByText(seller).waitFor();

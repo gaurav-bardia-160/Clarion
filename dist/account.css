@@ -1,0 +1,95 @@
+/* The login page. Colours come from look.css, so light and dark both work. */
+:root[data-account=locked] :is(.layout, .skip) { visibility: hidden; }
+:root[data-account=locked] body { overflow: hidden; }
+.account { position: fixed; inset: 0; z-index: 60; display: grid; grid-template-columns: minmax(20rem, 5fr) 7fr; overflow-y: auto; background: var(--sheet); color: var(--ink); }
+.account-side { --ink: #fff; --gold: #d8b255; --logo-line: #79a6dc; position: relative; display: flex; flex-direction: column; justify-content: space-between; min-height: 100%; padding: 2.75rem; overflow: hidden; background: #0f1f33; color: #fff; }
+.account-brand, .account-line { position: relative; z-index: 1; }
+.account-brand .logo { width: 10.5rem; }
+.account-line p { margin: 0; font-size: clamp(1.9rem, 3vw, 2.75rem); font-weight: 600; line-height: 1.12; letter-spacing: -.02em; }
+.account-line small { display: block; margin-top: 1rem; color: #b6c4d8; font-size: 1rem; }
+.account-side .account-mark { position: absolute; top: 45%; right: -10rem; width: 31rem; height: auto; transform: translateY(-50%); opacity: .2; }
+.account-side .account-mark path { stroke-dasharray: none; animation: none; }
+:root[data-theme=dark] .account-side { background: #0a1626; border-right: 1px solid var(--rule); }
+.account-main { display: grid; grid-template-rows: 1fr auto; justify-items: center; align-items: center; gap: 2rem; padding: 2.75rem 1.5rem 1.75rem; }
+.account-card { width: min(100%, 26rem); }
+.account-card h1 { margin: 0; font-size: 1.75rem; font-weight: 600; letter-spacing: -.015em; outline: none; }
+.account-intro { margin: .5rem 0 1.75rem; color: var(--graphite); line-height: 1.5; }
+.account-card form { display: grid; gap: 1.15rem; }
+.account-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.account-field { display: grid; gap: .4rem; min-width: 0; font-size: .875rem; font-weight: 500; }
+.account-field i { color: var(--graphite); font-style: normal; font-weight: 400; }
+.account-label { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+.account-field input { width: 100%; min-height: 2.85rem; padding: .6rem .8rem; border: 1px solid var(--rule-strong); border-radius: var(--radius-control); background: var(--sheet); color: var(--ink); font: 400 1rem var(--font); }
+.account-field input:focus-visible { border-color: var(--accent); outline: 3px solid var(--ring); outline-offset: 0; }
+.account-secret { position: relative; }
+.account-secret input { padding-right: 4.25rem; }
+.account-secret input[type=text]:not(.account-masked), .account-field input.account-mono { font-family: var(--mono); font-size: .9375rem; }
+.account-secret button { position: absolute; inset: .3rem .3rem .3rem auto; padding: 0 .75rem; border: 0; border-radius: 6px; background: none; color: var(--graphite); font: 500 .8125rem var(--font); cursor: pointer; }
+.account-secret button:hover { background: var(--hover); color: var(--ink); }
+.account-masked { -webkit-text-security: disc; }
+.account-hint { margin: 0; color: var(--graphite); font-size: .8125rem; font-weight: 400; }
+.account-link { padding: 0; border: 0; background: none; color: var(--accent); font: 500 .8125rem var(--font); text-decoration: underline; text-decoration-color: var(--accent-rule); text-underline-offset: 3px; cursor: pointer; }
+.account-link:hover { text-decoration-color: currentColor; }
+.account-keep { display: flex; align-items: center; gap: .6rem; font-size: .875rem; cursor: pointer; }
+.account-keep input { width: 1.05rem; height: 1.05rem; margin: 0; }
+.account-message { margin: 0; color: var(--warn); font-size: .875rem; font-weight: 500; }
+.account-message:empty { display: none; }
+.account-submit { justify-content: center; width: 100%; min-height: 2.9rem; font-size: 1rem; }
+.account-submit:disabled { opacity: .55; cursor: default; }
+.account-foot { margin-top: 1.4rem; text-align: center; }
+.account-foot .account-link { font-size: .875rem; }
+.account-note { margin: 0; color: var(--graphite); font-size: .8125rem; }
+.account-code { display: block; padding: 1.1rem; border: 1px solid var(--rule-strong); border-radius: var(--radius-control); background: var(--paper); font-family: var(--mono); font-size: 1.0625rem; text-align: center; user-select: all; }
+.account-actions { margin: .8rem 0 1.5rem; }
+.account-card > .account-keep { margin-bottom: 1.15rem; }
+.account-who + .sidebar-foot { margin-top: 0; }
+.sidebar-foot { display: block; padding: .6rem 0 0; }
+.sidebar .find-trigger { flex: none; width: 100%; min-width: 0; margin: 0 0 1rem; justify-content: flex-start; padding-inline: .85rem; }
+.sidebar .find-trigger > span:nth-child(2) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar .find-trigger kbd { display: block; flex: none; }
+.account-who { display: flex; flex: none; margin-top: auto; align-items: center; justify-content: space-between; gap: .6rem; padding: .85rem .4rem; border-top: 1px solid var(--rule); }
+.account-who > div { min-width: 0; }
+.account-who strong, .account-who small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-who strong { font-size: .8125rem; font-weight: 600; }
+.account-who small { color: var(--graphite); font-size: .6875rem; }
+.account-who .button { flex: none; min-height: 1.9rem; padding-inline: .65rem; font-size: .75rem; }
+
+/* People and roles */
+.people-page .business-head { margin-bottom: 1.25rem; }
+.people-list { margin: 0; padding: 0; list-style: none; }
+.people-row { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; padding: .95rem 1.25rem; border-top: 1px solid var(--rule); }
+.people-row:first-child { border-top: 0; }
+.people-name { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+.people-name strong, .people-name small { display: block; }
+.people-name small { margin-top: .15rem; color: var(--graphite); }
+.people-page :is(input, select) { min-height: 2.4rem; padding: .45rem .7rem; border: 1px solid var(--rule-strong); border-radius: var(--radius-control); background: var(--sheet); color: var(--ink); font: 400 .9375rem var(--font); }
+.people-row select { min-height: 2.1rem; }
+.people-confirm { flex-basis: 100%; padding: .9rem 1rem; border-radius: var(--radius-control); background: var(--warn-soft); }
+.people-confirm p { margin: 0 0 .7rem; }
+.people-form { display: grid; grid-template-columns: 1fr 1.3fr 9rem auto; align-items: end; gap: .9rem; }
+.people-form label { display: grid; gap: .35rem; min-width: 0; font-size: .875rem; font-weight: 500; }
+.people-form .account-message { grid-column: 1 / -1; }
+.people-given dl { display: grid; grid-template-columns: max-content 1fr; gap: .5rem 1.25rem; margin: 1rem 0; }
+.people-given dt { color: var(--graphite); }
+.people-given dd { margin: 0; overflow-wrap: anywhere; font-weight: 600; }
+.people-given .account-mono { font-family: var(--mono); user-select: all; }
+.business-body > .business-field { justify-items: start; }
+.business-body > .business-field .filters { width: fit-content; }
+.mine-form { grid-template-columns: 1fr 1fr 1fr auto; }
+[data-mine=password] { grid-template-columns: 1fr 1fr auto; }
+[data-mine=code] { grid-template-columns: minmax(0, 20rem) auto; justify-content: start; }
+.mine-form + .muted-copy, .muted-copy + .mine-form, .mine-list + .muted-copy, .people-page .muted-copy + .button { margin-top: .9rem; }
+.mine-list { display: grid; grid-template-columns: max-content 1fr; gap: .5rem 1.25rem; margin: 0; }
+.mine-list dt { color: var(--graphite); }
+.mine-list dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+@media (max-width: 60rem) { .people-form, .mine-form[data-mine] { grid-template-columns: 1fr; } }
+@media (max-width: 52rem) {
+  .account { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .account-side { min-height: 0; padding: 1.4rem 1.5rem; }
+  .account-line { display: none; }
+  .account-side .account-mark { width: 14rem; right: -4rem; }
+}
+@media (max-width: 26rem) { .account-pair { grid-template-columns: 1fr; } }
+@media print { .account, .account-who { display: none; } }
+.account-keep i { color: var(--graphite); font-style: normal; }
+.mine-lock { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; font-size: .9375rem; }

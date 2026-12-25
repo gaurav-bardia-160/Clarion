@@ -40,7 +40,35 @@
     });
     return database;
   }
+  // Records of a business with logins are encrypted. Encrypting cannot happen inside a database transaction, so a save reads, changes
+  // and encrypts first, and is kept only if nobody else saved meanwhile. Otherwise it is done again on the newer records.
+  const vault = () => globalThis.ClarionAccount?.vault;
+  const sameSave = (now, then) => vault().isSealed(now) ? vault().isSealed(then) && String(now.iv) === String(then.iv) : !vault().isSealed(then) && now?.version === then?.version;
+  let queue = Promise.resolve();
+  const lockedTransaction = (key, apply) => {
+    const run = async () => {
+      for (let attempt = 0; attempt < 50; attempt += 1) {
+        const stored = await plainTransaction('readonly', key, null, true);
+        const saved = vault().isSealed(stored) ? await vault().open(stored) : stored ?? blank();
+        const previous = currentWorkspace(saved);
+        if (!apply) return previous;
+        const result = apply(previous);
+        if (result === saved && vault().isSealed(stored)) return result;
+        const box = await vault().seal(result);
+        if (await plainTransaction('readwrite', key, now => sameSave(now, stored) ? box : undefined, true)) return result;
+      }
+      throw new Error('Another window keeps changing the records. Close it, then try again.');
+    };
+    const next = queue.then(run, run);
+    queue = next.catch(() => {});
+    return next;
+  };
   async function transaction(mode, key, apply) {
+    if (key === 'work' && vault()?.needed()) return lockedTransaction(key, apply);
+    return plainTransaction(mode, key, apply);
+  }
+  // `raw` gives the stored value as it is. A raw change that returns nothing leaves it alone.
+  async function plainTransaction(mode, key, apply, raw = false) {
     const db = await open();
     return new Promise((resolve, reject) => {
       const tx = db.transaction('workspaces', mode);
@@ -49,6 +77,12 @@
       let result, problem;
       request.onsuccess = () => {
         try {
+          if (raw) {
+            result = apply ? apply(request.result) : request.result;
+            if (apply && result !== undefined) store.put(result, key);
+            return;
+          }
+          if (vault()?.isSealed(request.result)) throw new Error('Sign in to open your records.');
           const saved = request.result ?? blank();
           const previous = key === 'work' ? currentWorkspace(saved) : saved;
           result = apply ? apply(previous) : previous;
@@ -75,7 +109,7 @@
       const fields = previous && !replace ? { ...previous.fields, ...incoming.fields } : incoming.fields;
       if (impact.missing(incoming.type, fields).length) throw new Error('Fill in each required record field before saving.');
       if (previous && sameFields(previous.fields, fields)) continue;
-      if (current.size >= impact.RECORD_LIMIT && !previous) throw new Error(`This workspace is full. Clarion holds up to ${impact.RECORD_LIMIT.toLocaleString('en-IN')} records, so these were not saved. Archive old records under Business records, then try again.`);
+      if (current.size >= impact.RECORD_LIMIT && !previous) throw new Error(`This workspace is full. Clarion holds up to ${impact.RECORD_LIMIT.toLocaleString('en-IN')} records, so these were not saved. Archive old records under Settings, Privacy and backup, then try again.`);
       // A record saved by an older version can hold this id for a different document.
       let id = previous?.id ?? incoming.id;
       for (let copy = 2; !previous && current.has(id); copy += 1) id = `${incoming.id}~${copy}`;
@@ -126,7 +160,8 @@
     return [...trading.keys()].filter(id => !kept.has(root(id)));
   }
 
-  function approve(state, id, author, note) {
+  function approve(state, id, author, note, pinPass) {
+    if ((state.approvers ?? []).length && !globalThis.ClarionApprovers?.passed(state, author, pinPass)) throw new Error('Enter the PIN of the person approving.');
     const record = state.records.find(item => item.id === id && item.type === 'spec');
     if (!record || !author || !note) throw new Error('A reviewer and approval note are required.');
     if (record.approved) return state;

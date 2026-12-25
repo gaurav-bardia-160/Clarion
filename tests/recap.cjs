@@ -22,10 +22,14 @@ file = add(file, { title: 'Sunday visit', details: '', date: '2026-12-20', impor
 const changed = recap.save(file, { ...event, title: 'Machine 2 repaired', author: 'Ravi' }, { id: 'a', revision: 1, today });
 assert.deepEqual([changed.dayEvents[0].author, changed.dayEvents[0].edited.author, changed.dayEvents[0].revision], ['Asha Rao', 'Ravi', 2]);
 assert.throws(() => recap.save(changed, event, { id: 'a', revision: 1, today }), /another tab/);
-assert.throws(() => recap.remove(changed, 'a', 1, 'Ravi'), /another tab/);
-const removed = recap.remove(changed, 'a', 2, 'Ravi');
+assert.throws(() => recap.remove(changed, 'a', 1, { author: 'Ravi' }), /another tab/);
+const removed = recap.remove(changed, 'a', 2, { author: 'Ravi' });
 assert.equal(removed.dayEvents.length, 3);
 assert.deepEqual([removed.removals[0].labels, removed.removals[0].author], [['event Machine 2 repaired'], 'Ravi']);
+
+const withPin = { ...changed, approvers: [{ name: 'Asha Rao', salt: 'a'.repeat(32), hash: 'b'.repeat(64) }] };
+assert.throws(() => add(withPin, { pinChecked: true, pinPass: {} }, 'a'), /Enter the PIN/, 'a made-up pass is refused');
+assert.throws(() => recap.remove(withPin, 'a', 2, { author: 'Asha Rao' }), /Enter the PIN/);
 
 // Days and weeks. A week is Monday to Sunday.
 assert.deepEqual([recap.period('2026-12-27', 'week').from, recap.period('2026-12-21', 'week').from, recap.period('2026-12-20', 'week').from], ['2026-12-21', '2026-12-21', '2026-12-14']);

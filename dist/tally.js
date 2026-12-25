@@ -24,6 +24,8 @@
     if (total === null) problems.push('The invoice total is missing.');
     else if (total <= 0) problems.push(total ? 'Credit notes and negative totals cannot be exported as purchases. Enter them in Tally.' : 'The invoice total is zero, so there is nothing to post.');
     if (parts.oneSided) problems.push(`Only ${parts.oneSided} is recorded. Add the other half of the tax first.`);
+    // A wrong GSTIN in Tally would put the credit on the wrong account, so it is corrected here first.
+    for (const item of gst.approvalChecks(invoice, profile).block) if (item.name !== 'Tax type') problems.push(`${item.detail} ${item.action}`);
     if (!f.supplier) problems.push('The supplier name is missing.');
     if (!isoDate(f.date)) problems.push('The invoice date is missing or cannot be read.');
     if (taxable === null && !parts.split && core.amount(f.tax) === null) problems.push('Add the taxable value and GST first. An e-invoice QR code only carries the total.');

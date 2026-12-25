@@ -92,6 +92,7 @@
       ${report.expanded && report.rows.length ? `<div class="table-wrap"><table><thead><tr><th>Line</th><th>Purchase order</th><th>SKU</th><th>Billed units</th><th>Line subtotal</th><th>Freight</th></tr></thead>
         <tbody>${report.rows.map(row => `<tr><td>${esc(row.lineNumber)}</td><td>${esc(row.fields.orderId)}</td><td>${esc(row.fields.sku)}</td>
           <td>${esc(row.fields.quantity)}</td><td>${esc(row.fields.subtotal)}</td><td>${esc(row.fields.fees || '0')}</td></tr>`).join('')}</tbody></table></div>` : ''}
+      ${report.notes.map(note => `<p class="business-notice">${esc(note)}</p>`).join('')}
       <div class="issue-list">${report.checks.map(check => `<details class="issue" ${check.state !== 'Verified' ? 'open' : ''}><summary>
         <span><strong>${esc(check.name)}</strong></span>${badge(check.state, tone(check.state))}<span class="issue-caret" aria-hidden="true">›</span></summary>
         <div class="issue-detail"><ul class="plain-list">${check.evidence.map(text => `<li>${esc(text)}</li>`).join('')}</ul>${check.action ? `<p>${esc(check.action)}</p>` : ''}

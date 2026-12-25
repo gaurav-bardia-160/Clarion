@@ -60,6 +60,8 @@ async function stop(process) { if (process.exitCode === null) { const exit = onc
     browser = await chromium.launch({ executablePath: process.env.RELAY_CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true,
       args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });
     const context = await browser.newContext({ viewport: { width: 1440, height: 950 }, acceptDownloads: true });
+    // These checks are about the app behind the login page. tests/account.cjs covers the login page.
+    await context.addInitScript(() => { try { localStorage.setItem('clarion-account-v1', '{"skipped":true}'); } catch { /* A blank page has no storage. */ } });
     const unexpected = [];
     await context.route('**/*', route => route.request().url().startsWith(url) || /^(?:blob|data):/.test(route.request().url()) ? route.continue() : (unexpected.push(route.request().url()), route.abort()));
     page = await context.newPage();
@@ -163,6 +165,17 @@ async function stop(process) { if (process.exitCode === null) { const exit = onc
     await page.getByRole('button', { name: 'Save goods receipt' }).click();
     await page.getByRole('heading', { name: 'Check a bill', exact: true }).waitFor();
     await page.getByText('Line 2 · RNG-18 · Goods received', { exact: true }).waitFor();
+    // Two digits of this supplier's GSTIN are swapped in the sample. The bill can be approved once the number is corrected.
+    await page.getByText('The check digit should be C, not 3.', { exact: false }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Approve this bill' }).count(), 0);
+    await page.goto(`${url}#records`);
+    await page.locator('main').getByRole('link', { name: 'LAT-104', exact: true }).click();
+    await page.getByRole('button', { name: 'Edit record' }).click();
+    await page.getByLabel('Supplier GSTIN').fill('29AADCL2290M1Z3');
+    await page.getByRole('button', { name: 'Save and check impact' }).click();
+    await page.locator('main').getByText('Record saved. Related checks updated.').waitFor();
+    await page.goto(`${url}#verification`);
+    await page.getByLabel('Choose a bill').selectOption({ label: 'LAT-104 · Lattice Components' });
     await page.getByRole('button', { name: 'Approve this bill' }).waitFor();
     await page.setViewportSize({ width: 320, height: 850 });
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
