@@ -35,8 +35,8 @@ const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.ex
       if (!running) { await route.abort(); return; }
       if (route.request().method() === 'OPTIONS') { await route.fulfill({ status: 204, headers }); return; }
       if (route.request().url().endsWith('/api/tags')) { await route.fulfill({ headers, json: { models: [{ name: 'qwen2.5:1.5b' }] } }); return; }
-      asked = JSON.parse(JSON.parse(route.request().postData()).messages.at(-1).content);
-      await route.fulfill({ headers, json: { message: { content: JSON.stringify({ lines: [{ number: 1, text: 'Order desk moved upstairs. Movers will finish by Friday.' }, { number: 2, text: 'Rent of ₹99,999 paid.' }] }) } } });
+      asked = JSON.parse(route.request().postData()).messages.at(-1).content.split('\n');
+      await route.fulfill({ headers, json: { message: { content: JSON.stringify({ s1: 'drop', s2: 'keep', s3: 'keep' }) } } });
     });
     const main = page.locator('main'), record = page.locator('.recap-record'), summary = page.locator('[data-recap="summary"]'), events = page.locator('[data-recap="events"]');
     const add = async (title, important = false, details = '') => {
@@ -54,7 +54,7 @@ const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.ex
     await add('Machine 2 stopped <img src=x onerror=alert(1)>', true);
     await main.getByText('Event saved.').waitFor();
     assert.equal(await main.locator('img').count(), 0);
-    await add('Order desk moved upstairs', false, 'The movers will finish by Friday.');
+    await add('Order desk moved upstairs', false, 'The movers had tea with us. Collect new keys from Asha.');
     await events.getByText('Order desk moved upstairs').waitFor();
     await add('Office rent paid', false, 'The rent of ₹40,000 was paid by bank transfer.');
     await events.getByText('Office rent paid').waitFor();
@@ -67,15 +67,15 @@ const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.ex
     await summary.getByText(/Machine 2 stopped/).waitFor();
     assert.equal(await record.getByLabel('What happened?').inputValue(), 'Half written');
 
-    // With a model: the line with an invented figure is not used, the important event keeps its words, and the summary survives a reload.
+    // With a model: the detail it leaves out goes, every other word stays, and the summary survives a reload.
     running = true;
     await main.getByRole('button', { name: 'Week', exact: true }).click();
     await summary.getByRole('button', { name: 'Summarise with AI' }).click();
-    await summary.getByText('Order desk moved upstairs. Movers will finish by Friday.').waitFor();
+    await summary.getByText('Order desk moved upstairs. Collect new keys from Asha.').waitFor();
     await summary.getByText(/Machine 2 stopped/).waitFor();
     await summary.getByText(/rent of ₹40,000 was paid/).waitFor();
-    assert.equal(asked.lines.length, 2);
-    assert.equal(await main.getByText('99,999').count(), 0);
+    assert.equal(asked.length, 3);
+    assert.equal(await summary.getByText(/had tea/).count(), 0);
     await page.reload();
     await main.getByRole('button', { name: 'This week' }).click();
     await summary.getByText('AI summary', { exact: true }).waitFor();

@@ -42,33 +42,18 @@ assert.equal(recap.build(blank, { today }).date, today);
 assert.match(recap.message(recap.build(blank, { today })), /No events were recorded/);
 assert.match(recap.message(day), /- Machine 2 stopped\. Repair costs ₹4,500\./);
 
-// A shortened line may only leave words out. These wrong lines are the kind the real model wrote.
-const ok = (line, source) => recap.faithful(line, source);
-const source = 'Stock count finished. 1,120 bolts were found and 80 are short, so Ravi may order more.';
-assert(ok('1,120 bolts found, 80 short. Ravi may order more.', source));
-for (const wrong of ['1,120 bolts short.', '80 bolts found, 1,120 short. Ravi may order more.', '1,120 bolts found, 80 short. Ravi will order more.',
-  '1,120 bolts found, 80 stolen. Ravi may order more.', source, '']) assert(!ok(wrong, source), wrong);
-assert(!ok('Indigo accepted eight closures.', 'Eight closures were accepted from Indigo Moulding today.'), 'who did what cannot be swapped');
-assert(!ok('Release the payment.', 'Do not release the payment to the bank.'));
-assert(!ok("Don't worry, release the payment.", "Don't release the payment to the bank."));
-assert(!ok('Peak agreed the second payment.', 'Peak Components agreed the payment is not due. The second payment can wait.'));
-// Lines that read well but drop the word that matters.
-for (const [line, from] of [
-  ['Order from Harbour Works. 12 rails.', 'Order from Harbour Works cancelled. They wanted 12 rails.'],
-  ['Asha said Machine 3. Should use it.', 'Asha said Machine 3 is unsafe. Nobody should use it.'],
-  ['Quality check for 15 flanges.', 'Quality check failed for 15 flanges from the new batch.'],
-  ['Ravi the offer from Peak Components ₹500.', 'Ravi refused the offer from Peak Components. It was ₹500.'],
-  ['Payment received. ₹40,000.', 'Payment received today. ₹40,000 is still due.'],
-  ['80 than the register.', 'Count is 80 fewer than the register says.'],
-  ['Delivery 29 December.', 'Delivery is delayed to 29 December.'],
-  ['Contract Mira Shah.', 'Contact person is Mira Shah in stores.'],
-  ['Office close on Friday.', 'The office will close early on Friday.']
-]) assert(!ok(line, from), line);
-// Good lines from the real model.
-for (const [line, from] of [
-  ['Harbour Works liked inspection rail and may order 12 more.', 'Harbour Works visited the workshop. They liked the inspection rail and may order 12 more.'],
-  ['Forklift battery replaced. Cost ₹32,500, 18 month warranty.', 'Forklift battery replaced. The new battery cost ₹32,500 and has an 18 month warranty.']
-]) assert(ok(line, from), line);
+// Sentences are split where a person would split them.
+assert.deepEqual(recap.sentences('Paid Rs. 500 to Dr. Rao at 10 a.m. today. Bill 4.5 is next!\nकाम पूरा हुआ। कल छुट्टी है।'), ['Paid Rs. 500 to Dr. Rao at 10 a.m. today.', 'Bill 4.5 is next!', 'काम पूरा हुआ।', 'कल छुट्टी है।']);
+
+// The model may only leave out whole sentences, and never one that warns, refuses or sets a limit.
+const visit = { id: 'v', title: 'Client visit', important: false, details: "They had tea. Asha's car was near the gate. The order was cancelled. They may order later. Payment is due Friday. Nobody should use Machine 3. A new price list came. It starts on Monday." };
+const open = recap.choices([visit, { ...visit, id: 'w', important: true }]);
+assert.deepEqual(open.map(item => item.sentence), ['They had tea.', "Asha's car was near the gate.", 'A new price list came.', 'It starts on Monday.']);
+const answer = (...words) => Object.fromEntries(words.map((word, index) => [`s${index + 1}`, word]));
+assert.equal(recap.checked(answer('drop', 'drop', 'drop', 'keep'), open).get('v'), 'Client visit. The order was cancelled. They may order later. Payment is due Friday. Nobody should use Machine 3. A new price list came. It starts on Monday.',
+  'a sentence that the next one leans on is kept');
+assert.equal(recap.checked(answer('keep', 'keep', 'keep', 'keep'), open).size, 0);
+for (const bad of [null, [], {}, answer('drop', 'drop', 'drop'), answer('drop', 'drop', 'drop', 'maybe')]) assert.equal(recap.checked(bad, open), null);
 
 (async () => {
   const server = (content, models = [{ name: 'qwen2.5:1.5b' }]) => {
@@ -78,19 +63,19 @@ for (const [line, from] of [
       return { ok: true, json: async () => url.endsWith('/api/tags') ? { models } : { message: { content } } };
     }, { calls });
   };
-  file = add(file, { title: 'Office rent paid', details: 'The rent of ₹40,000 was paid to the owner by bank transfer this morning.', important: '' }, 'eeeee');
-  file = add(file, { title: 'नई मशीन आई', details: 'कल चालू होगी', important: '' }, 'ffffff');
-  const reply = (...texts) => JSON.stringify({ lines: texts.map((text, index) => ({ number: index + 1, text })) });
+  file = add(file, { title: 'Office rent paid', details: 'The rent of ₹40,000 went by bank transfer. The owner sent a thank-you card.', important: '' }, 'eeeee');
+  file = add(file, { title: 'नई मशीन आई', details: 'कल चालू होगी।', important: '' }, 'ffffff');
+  const reply = (...words) => JSON.stringify(answer(...words));
   const full = recap.build(file, { date: today, scope: 'week', today });
-  const good = server(reply('Stock count 40.', 'Office rent of ₹40,000 paid by bank transfer.'));
+  const good = server(reply('drop', 'keep', 'drop', 'keep'));
   const summary = await recap.summarise(full, good);
   assert.deepEqual(good.calls.map(([url]) => url), ['http://127.0.0.1:11434/api/tags', 'http://127.0.0.1:11434/api/chat']);
-  const sent = JSON.parse(JSON.parse(good.calls[1][1].body).messages.at(-1).content).lines.map(line => line.text);
-  assert.deepEqual(sent.map(line => line.slice(0, 11)), ['Stock count', 'Office rent'], 'important, short and Hindi events are not given to the model');
+  assert.deepEqual(JSON.parse(good.calls[1][1].body).messages.at(-1).content.split('\n'), ['s1 [Stock count] 40 boxes', 's2 [Office rent paid] The rent of ₹40,000 went by bank transfer.',
+    's3 [Office rent paid] The owner sent a thank-you card.', 's4 [नई मशीन आई] कल चालू होगी।'], 'important events are not given to the model');
   assert.equal(summary.points.length, full.events.length, 'no event is ever left out');
   assert.deepEqual(summary.points[0], { text: 'Thu, 24 Dec, 2026: Machine 2 stopped. Repair costs ₹4,500.', important: true });
-  assert(summary.points.some(point => point.text.endsWith(': Office rent of ₹40,000 paid by bank transfer.')));
-  assert(summary.points.some(point => point.text.endsWith('नई मशीन आई. कल चालू होगी')));
+  assert(summary.points.some(point => point.text.endsWith(': Office rent paid. The rent of ₹40,000 went by bank transfer.')));
+  assert(summary.points.some(point => point.text.endsWith(': Stock count')));
 
   // Kept for everyone on this computer, once for each day or week, and marked when the events change.
   let kept = recap.keep(recap.keep(file, summary), summary);
@@ -98,7 +83,7 @@ for (const [line, from] of [
   const read = recap.build(kept, { date: '2026-12-22', scope: 'week', today });
   assert.equal(read.stale, false);
   assert.match(recap.message(read), /Important:\n- .*Machine 2 stopped.*\n\nAlso:/);
-  assert.match(recap.message(read), /Offline AI shortened 2 of 5 events/);
+  assert.match(recap.message(read), /Offline AI left out details from 2 of 5 events/);
   assert.equal(recap.build(kept, { today }).summary, null, 'the week summary is not shown for a day');
   const later = add(kept, { title: 'Late news', date: today }, 'ggggggg');
   assert.equal(recap.build(later, { date: today, scope: 'week', today }).stale, true);
@@ -106,20 +91,17 @@ for (const [line, from] of [
 
   await assert.rejects(recap.summarise(full, server('', [])), /not running/);
   await assert.rejects(recap.summarise(full, async () => { throw new Error('offline'); }), /not running/);
-  await assert.rejects(recap.summarise(full, server('not json')), /reliably/);
-  const answers = [reply('Costs ₹1.'), reply('Stock count 40.')];
-  const second = await recap.summarise(full, async url => ({ ok: true, json: async () => url.endsWith('/api/tags') ? { models: [{ name: 'qwen2.5:1.5b' }] } : { message: { content: answers.shift() } } }));
-  assert.equal(second.shortened, 1, 'an unusable first answer is asked for once more');
-  await assert.rejects(recap.summarise(recap.build(add(blank, { title: 'Machine kharab ho gayi', details: 'Kal theek hogi, mistri aayega', important: '' }, 'a'), { today }), good), /nothing for the AI/, 'Hinglish stays as written');
-  await assert.rejects(recap.summarise(full, server(reply('Costs ₹1.', 'Rent unpaid.'))), /reliably/);
+  await assert.rejects(recap.summarise(full, server('not json')), /usable answer/);
+  await assert.rejects(recap.summarise(full, server(reply('drop'))), /usable answer/);
+  await assert.rejects(recap.summarise(full, server(reply('keep', 'keep', 'keep', 'keep'))), /nothing to leave out/);
   await assert.rejects(recap.summarise(recap.build(add(blank, {}, 'a'), { today }), good), /nothing for the AI/);
 
   // A busy day gives the model a limited number of events and still lists all of them.
   let busy = blank;
   for (let index = 0; index < 60; index += 1) busy = add(busy, { title: `Event ${index}`, details: 'Extra words here '.repeat(20), important: '' }, `id-${index}`.slice(0, 5));
-  const long = server(reply('Event 0.'));
+  const long = server(reply(...Array(24).fill('drop')));
   assert.equal((await recap.summarise(recap.build(busy, { today }), long)).points.length, 60);
-  assert(long.calls[1][1].body.length < 7500);
+  assert(long.calls[1][1].body.length < 11000);
 
   // Backups carry the log and refuse a damaged one.
   const restored = backup.read(backup.create(kept)).workspace;
