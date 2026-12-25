@@ -7,6 +7,8 @@
   const provisionalQuotes = new Set(['draft', 'indicative', 'pending', 'pending approval']);
   const active = record => !closed.has(core.normalize(record.fields.status));
   const dateLabel = date => new Date(date).toISOString().slice(0, 10);
+  // “1,000”, “10 pcs” and “10” are all whole counts. “2.5” is not.
+  const whole = value => { const units = core.quantity(value); return Number.isSafeInteger(units) ? units : null; };
   const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
   function inspect(order, quote, baseline, quantity, start, due, currency, allowUnspecifiedSku) {
@@ -26,8 +28,9 @@
     if (f.validThrough && (expiry === null || dated !== null && expiry < dated)) blockers.push('validity date needs verification');
     else if (expiry !== null && expiry < start) blockers.push(`quote expired ${dateLabel(expiry)}`);
 
-    const available = core.integer(f.available);
-    const minimum = f.minQuantity ? core.integer(f.minQuantity) : 1;
+    const available = whole(f.available);
+    const minimum = f.minQuantity ? whole(f.minQuantity) : 1;
+    if (core.mixedUnits(order.fields.quantity, f.available, f.minQuantity)) blockers.push('quantity unit differs from the order');
     if (available === null) blockers.push('availability missing');
     else if (available === 0) blockers.push('no stock available');
     if (!minimum || available !== null && minimum > available) blockers.push('minimum order quantity exceeds stock or needs verification');
@@ -104,7 +107,7 @@
   }
 
   function solve(order, quotes, baseline, options = {}) {
-    const quantity = core.integer(options.quantity ?? order?.fields.quantity);
+    const quantity = whole(options.quantity ?? order?.fields.quantity);
     const start = core.date(options.start), due = core.date(order?.fields.due);
     const currency = core.declaredCurrency(order?.fields ?? {});
     const limit = [1, 2, 3].includes(options.limit) ? options.limit : 2;

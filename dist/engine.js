@@ -17,6 +17,9 @@
     const quoted = /(?:^|,)(?:[ \t]*"((?:[^"]|"")*)"[ \t]*(?=,|$)|([^,]*))/g;
     return Array.from(line.matchAll(quoted), ([, cell, plain]) => (cell?.replace(/""/g, '"') ?? plain).trim());
   });
+  // “₹29,500” typed without quotes arrives as two cells. A cell of three digits after a short number shows that this happened.
+  const splitAmount = (row, from) => row.some((cell, at) => at > from && /^\d{2,3}(?:\.\d+)?$/.test(cell) && /^(?:(?:INR|Rs\.?|₹)\s*)?\d{1,3}$/i.test(row[at - 1]));
+  const quoteAmounts = 'Put amounts that contain commas inside double quotes, such as "₹29,500", or leave the commas out.';
   // One date reader for the whole app; see RelayImpact.date.
   const date = text => globalThis.RelayImpact.date(text);
   const table = (columns, rows) => ({ columns, rows });
@@ -119,6 +122,7 @@
     const deadline = deadlineText.trim() ? number(deadlineText) : Infinity;
     if (!Number.isSafeInteger(quantity) || quantity < 1 || deadline < 0 || Number.isNaN(deadline)) return invalid('Enter a positive whole quantity and a valid delivery limit.');
     const rows = [];
+    let split = 0;
     let section = [];
     function flush() {
       if (!section.length) return;
@@ -134,11 +138,14 @@
       const row = csv(line)[0];
       if (row.length < 5) continue;
       flush();
+      // Guessing where one amount ends and the next begins could rank the wrong supplier first, so the row is left out and reported.
+      if (Number.isFinite(number(row[5])) && splitAmount(row, 2)) { split += 1; continue; }
       if (!['supplier', 'vendor', 'company'].includes(clean(row[0]))) rows.push(row);
     }
     flush();
     const parsed = rows.map(([supplier, cap, rate, fees, days]) => ({ supplier, cap: number(cap?.replace(/\s+(?:units?|pcs?)$/i, '')), rate: number(rate), fees: /^(?:free|none|included)$/i.test(fees) ? 0 : number(fees), days: number(days?.replace(/\s+(?:business\s+)?days?$/i, '')) }));
     const valid = parsed.filter(item => item.supplier && Number.isSafeInteger(item.cap) && [item.cap, item.rate, item.fees, item.days].every(n => Number.isFinite(n) && n >= 0));
+    if (!valid.length && split) return invalid(`The amounts in the quotations could not be separated. ${quoteAmounts}`);
     if (!valid.length) return invalid('Add a quotation with a supplier, available quantity, unit price, fees and delivery days.');
     const offers = valid.map(item => ({ ...item, price: item.rate * quantity + item.fees, complete: item.cap >= quantity, onTime: item.days <= deadline }))
       .sort((a, b) => Number(b.complete && b.onTime) - Number(a.complete && a.onTime) || a.price - b.price || a.days - b.days);
@@ -148,6 +155,7 @@
       : [finding('No quote meets both requirements', 'Check quantity and delivery limits before choosing a supplier.')];
     offers.filter(item => !item.complete || !item.onTime).forEach(item => findings.push(finding(`${item.supplier} needs review`, [!item.complete && `Can supply ${item.cap} of ${quantity} units`, !item.onTime && `Needs ${item.days} days (limit ${deadline})`].filter(Boolean).join('. ') + '.')));
     if (valid.length < rows.length) findings.push(finding('Some quote rows were skipped', `${rows.length - valid.length} row(s) had missing or invalid values.`));
+    if (split) findings.push(finding('Some quote rows could not be read', `${split} row(s) have commas inside an amount. ${quoteAmounts}`));
     return { ...result('Supplier quotes compared', 'Quotes that meet your requirements are ranked by delivered cost.', findings,
       table(['Supplier', 'Available', 'Unit price', 'Fees', 'Delivery', 'Delivered cost', 'Eligibility'], offers.map(item => [item.supplier, item.cap, money(item.rate), money(item.fees), `${item.days} days`, item.complete ? money(item.price) : 'Partial quote', item.complete && item.onTime ? 'Eligible' : 'Review'])),
       [['Eligible quotes', `${eligible.length}/${offers.length}`], ['Best eligible cost', winner ? money(winner.price) : 'Unavailable'], ...(runnerUp ? [['Next eligible cost gap', money(runnerUp.price - winner.price)]] : [])]),
@@ -173,7 +181,12 @@
     if (!supplier || !id || !Number.isFinite(total)) return invalid('Provide the supplier, invoice number and total for the incoming invoice.');
     const vendorKey = value => clean(value).replace(/\b(?:pvt|private|ltd|limited|inc|llp|llc)\b/g, '').replace(/ /g, '');
     const incomingVendor = vendorKey(supplier);
-    const rows = csv(ledger).filter(row => !['supplier', 'vendor'].includes(clean(row[0])));
+    // Only the status follows the amount, and a status is never a number, so an amount split at its commas can be put back together.
+    const rows = csv(ledger).filter(row => !['supplier', 'vendor'].includes(clean(row[0]))).map(row => {
+      let end = 4;
+      while (/^(?:(?:INR|Rs\.?|₹)\s*)?\d{1,3}$/i.test(row[3] ?? '') && /^\d{2,3}(?:\.\d+)?$/.test(row[end] ?? '')) end += 1;
+      return end > 4 && /^\d{3}(?:\.\d+)?$/.test(row[end - 1]) ? [...row.slice(0, 3), row.slice(3, end).join(','), ...row.slice(end)] : row;
+    });
     const valid = rows.filter(([name, reference, , amount]) => name && reference && Number.isFinite(number(amount)));
     if (!valid.length) return invalid('Add at least one ledger row to compare with the incoming invoice.');
     const candidates = valid.map(([name, reference, dateText, amount, payment]) => {

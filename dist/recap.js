@@ -48,7 +48,12 @@
       return { ...file, dayEvents: [...events, { id: newId, ...entry, author, at: timestamp, revision: 1 }] };
     }
     const current = find(events, id, revision);
-    return { ...file, dayEvents: events.map(item => item === current ? { id, ...entry, author: current.author, at: current.at, edited: { author, at: timestamp }, revision: current.revision + 1 } : item) };
+    return { ...forget(file, current.date, date), dayEvents: events.map(item => item === current ? { id, ...entry, author: current.author, at: current.at, edited: { author, at: timestamp }, revision: current.revision + 1 } : item) };
+  }
+  // A summary repeats what events say, so changing or removing one also drops the summaries that could still show the old words.
+  function forget(file, ...dates) {
+    const gone = new Set(dates.flatMap(date => [period(date).id, period(date, 'week').id]));
+    return file.daySummaries ? { ...file, daySummaries: file.daySummaries.filter(item => !gone.has(item.id)) } : file;
   }
   function find(events, id, revision) {
     const current = events.find(item => item.id === id);
@@ -61,7 +66,7 @@
     if (!author) throw new Error('Enter the name of the person removing this event.');
     signed(file, values);
     const current = find(file.dayEvents ?? [], id, revision);
-    return { ...file, dayEvents: file.dayEvents.filter(item => item !== current),
+    return { ...forget(file, current.date), dayEvents: file.dayEvents.filter(item => item !== current),
       removals: [...(file.removals ?? []), { type: 'Deleted', at: timestamp, count: 1, labels: [`event ${current.title}`], author }].slice(-200) };
   }
 
@@ -166,7 +171,12 @@
     return { id: span.id, points: pointsFor(events, short), model, shortened: short.size, total: events.length, signature: signature(events), at: new Date().toISOString() };
   }
 
-  const keep = (file, summary) => ({ ...file, daySummaries: [...(file.daySummaries ?? []).filter(item => item.id !== summary.id), summary].slice(-maxSummaries) });
+  function keep(file, summary) {
+    // The AI can take minutes. Its summary is not saved if an event was changed or removed while it was reading.
+    const [scope, date] = String(summary.id).split(':');
+    if (signature(build(file, { date, scope }).events) !== summary.signature) throw new Error('The events changed while the summary was being written. Write it again.');
+    return { ...file, daySummaries: [...(file.daySummaries ?? []).filter(item => item.id !== summary.id), summary].slice(-maxSummaries) };
+  }
 
   // Headings only when both kinds are there.
   function groups(points) {
@@ -204,8 +214,9 @@
       ${item.details ? `<p class="shift-notes">${esc(item.details)}</p>` : ''}<p class="muted-copy" data-as-typed>${esc(`Recorded ${when(item.at)}${item.pinChecked ? ', PIN checked' : ''}${plain(item.edited) ? `. Changed by ${text(item.edited.author)}, ${when(item.edited.at)}` : ''}`)}</p>
       <details class="record-revisions"><summary>Change or remove</summary><form class="business-form edit-form" data-business-form="recap-event" data-id="${esc(item.id)}" data-revision="${item.revision}">${fields(item)}
         <div class="page-actions"><button class="button button-dark button-small" name="method" value="save">Save change</button><button class="button button-outline button-small" name="method" value="remove">Remove event</button></div></form></details></div></details>`;
-    const points = summary ? summary.points : pointsFor(events);
-    const note = summary ? `The offline AI left out less important details from ${summary.shortened} of ${count(summary.total)}, ${when(summary.at)}. Every line is in the manager’s own words${points.some(point => point.important) ? ', and important events are shown in full' : ''}. The full events are below.`
+    const written = summary && !stale;
+    const points = written ? summary.points : pointsFor(events);
+    const note = written ? `The offline AI left out less important details from ${summary.shortened} of ${count(summary.total)}, ${when(summary.at)}. Every line is in the manager’s own words${points.some(point => point.important) ? ', and important events are shown in full' : ''}. The full events are below.`
       : 'The events in full, as they were recorded. The offline AI can leave out less important details.';
     const draft = state.recapDraft ?? {};
     return `<div class="recap">${headline('Day recap', 'Missed a day? Read what happened, for one day or a whole week.')}
@@ -213,7 +224,7 @@
         <form class="business-form recap-date" data-business-form="recap-date"><label class="sr-only" for="recap-date">Date</label><input id="recap-date" type="date" name="date" max="${today}" value="${recap.date}" required><button class="button button-outline button-small">Show</button></form>
         <div class="filters" role="group" aria-label="Quick dates">${chip('Today', !week && recap.date === today, today, 'day')}${chip('Yesterday', !week && recap.date === shift(today, -1), shift(today, -1), 'day')}${chip('This week', week && period(today, 'week').id === span.id, today, 'week')}</div></div>
       <section class="panel business-panel" data-recap="summary"><div class="panel-heading"><h2>${esc(span.label)}</h2>${events.length ? badge(summary ? stale ? 'Events changed' : 'AI summary' : 'As recorded', summary ? stale ? 'amber' : 'blue' : 'muted') : ''}</div><div class="business-body">
-        ${events.length ? `${summary && stale ? '<p class="business-notice warn">Events were added or changed after this summary was written. Write it again.</p>' : ''}
+        ${events.length ? `${summary && stale ? '<p class="business-notice warn">Events were added after the AI summary was written, so every event is shown in full. You can write the summary again.</p>' : ''}
         ${groups(points).map(([title, rows]) => `${title ? `<h3>${title}</h3>` : ''}<ul class="recap-points" data-as-typed>${rows.map(point => `<li>${esc(point.text)}</li>`).join('')}</ul>`).join('')}<p class="muted-copy">${esc(note)}</p>
         ${state.recapBusy ? '<p role="status">The offline AI is reading the events. This can take a minute or two…</p>' : ''}
         <div class="page-actions recap-actions">${button(summary ? 'Write the summary again' : 'Summarise with AI', 'recap-ai', state.recapBusy ? 'disabled' : '', !summary || stale)}${button('Print', 'recap-print')}${button('Copy', 'recap-copy')}${button('Send on WhatsApp', 'recap-whatsapp')}</div>`

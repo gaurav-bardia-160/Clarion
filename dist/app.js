@@ -824,7 +824,7 @@
         id = 'duplicate';
         const identity = globalThis.RelayImpact.ref(f.invoiceId);
         const invoice = other('invoice').find(item => globalThis.RelayImpact.ref(item.fields.invoiceId) === identity && (!f.supplier || globalThis.RelayImpact.supplierKey(item.fields.supplier) === globalThis.RelayImpact.supplierKey(f.supplier)));
-        const rows = other('payment').filter(item => globalThis.RelayImpact.currencyOf(item.fields) === 'INR').map(({ fields }) => csvLine([fields.supplier, fields.invoiceId, fields.date, fields.amount, fields.status === 'Settled' ? 'Paid' : fields.status]));
+        const rows = other('payment').filter(item => globalThis.RelayImpact.currencyOf(item.fields) === 'INR').map(({ fields }) => csvLine([fields.supplier, fields.invoiceId, fields.date, fields.amount, globalThis.RelayImpact.paymentState(fields.status) === 'settled' ? 'Paid' : fields.status]));
         draft = [fields(invoice), ['Supplier,Invoice number,Date,Total,Status', ...rows].join('\n')]; break;
       }
       case 'quote': {

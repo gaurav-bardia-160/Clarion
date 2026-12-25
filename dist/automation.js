@@ -12,6 +12,7 @@
   const blank = () => ({ autoSave: false, fingerprints: {}, inbox: [], runs: [], planReviews: [] });
   const config = file => ({ ...blank(), ...file?.automation });
   const badge = (text, style = 'muted') => `<span class="badge ${style}">${escape(text)}</span>`;
+  const account = globalThis.ClarionAccount ?? { refusal: () => '', who: () => '' };
   const button = (text, action, { data = '', disabled = false, primary = false } = {}) => `<button type="button" class="button ${primary ? 'button-dark' : 'button-outline'} button-small" data-automation="${action}" ${data} ${disabled ? 'disabled' : ''}>${text}</button>`;
   const fileTypes = '.pdf,.png,.jpg,.jpeg,.webp,.xlsx,.csv,.tsv,.txt';
   let host;
@@ -266,7 +267,7 @@
   function planCard(plan, review) {
     const note = review ? `<p class="review-record"><strong>${escape(review.status)} by ${escape(review.author)}</strong><br>${escape(review.note)}</p>` : '';
     return `<details class="issue auto-plan" ${state.openPlan === plan.id ? 'open' : ''}><summary><span><strong>${escape(plan.title)}</strong><small>${escape(plan.summary)}</small></span>${badge(review?.status ?? 'Review required', review?.status === 'Approved' ? 'green' : 'muted')}<span class="issue-caret" aria-hidden="true">›</span></summary><div class="issue-detail"><ul class="plain-list">${plan.reasons.map(reason => `<li>${escape(reason)}</li>`).join('')}</ul>${note}
-      ${state.sample || review ? '' : `<form class="business-form decision-form" data-automation-form="plan-review" data-id="${escape(plan.id)}" data-evidence="${escape(planSignature(plan))}"><label>Decision<select name="status"><option>Approved</option><option>Declined</option></select></label><label>Reviewer<input name="author" maxlength="80" required></label><label>Decision note<input name="note" maxlength="400" required></label><button class="button button-dark button-small">Record decision</button></form>`}</div></details>`;
+      ${state.sample || review ? '' : account.refusal('plan-review') ? `<p class="muted-copy role-note">${escape(account.refusal('plan-review'))}</p>` : `<form class="business-form decision-form" data-automation-form="plan-review" data-id="${escape(plan.id)}" data-evidence="${escape(planSignature(plan))}"><label>Decision<select name="status"><option>Approved</option><option>Declined</option></select></label><label>Reviewer<input name="author" maxlength="80" value="${escape(account.who())}" ${account.who() ? 'readonly' : ''} required></label><label>Decision note<input name="note" maxlength="400" required></label><button class="button button-dark button-small">Record decision</button></form>`}</div></details>`;
   }
 
   async function click(element) {
@@ -300,6 +301,10 @@
 
   async function submit(form) {
     const values = Object.fromEntries(new FormData(form));
+    const reason = account.refusal('plan-review');
+    if (reason) { state.error = reason; refresh(); announce(reason); return; }
+    // A signed-in person can only decide under their own name.
+    if (account.who()) values.author = account.who();
     if (!values.author?.trim() || !values.note?.trim() || !['Approved', 'Declined'].includes(values.status)) return;
     const id = form.dataset.id;
     const signature = form.dataset.evidence;
