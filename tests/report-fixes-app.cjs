@@ -26,6 +26,8 @@ const asFile = (name, text) => ({ name, mimeType: 'application/json', buffer: Bu
     browser = await chromium.launch({ executablePath: process.env.RELAY_CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true,
       args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });
     const context = await browser.newContext({ viewport: { width: 1440, height: 950 }, acceptDownloads: true });
+    // These checks are about the app behind the login page. tests/account.cjs covers the login page.
+    await context.addInitScript(() => { try { localStorage.setItem('clarion-account-v1', '{"skipped":true}'); } catch { /* A blank page has no storage. */ } });
     const page = await context.newPage();
     page.setDefaultTimeout(9500);
     const unexpected = [];

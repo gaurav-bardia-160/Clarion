@@ -60,6 +60,8 @@ async function stop(process) { if (process.exitCode === null) { const exit = onc
     browser = await chromium.launch({ executablePath: process.env.RELAY_CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true,
       args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });
     const context = await browser.newContext({ viewport: { width: 1440, height: 950 }, acceptDownloads: true });
+    // These checks are about the app behind the login page. tests/account.cjs covers the login page.
+    await context.addInitScript(() => { try { localStorage.setItem('clarion-account-v1', '{"skipped":true}'); } catch { /* A blank page has no storage. */ } });
     const unexpected = [];
     await context.route('**/*', route => route.request().url().startsWith(url) || /^(?:blob|data):/.test(route.request().url()) ? route.continue() : (unexpected.push(route.request().url()), route.abort()));
     page = await context.newPage();
