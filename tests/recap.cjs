@@ -38,12 +38,16 @@ assert.equal(recap.build(blank, { today }).date, today);
 assert.match(recap.message(recap.build(blank, { today })), /No events were recorded/);
 assert.match(recap.message(day), /- Machine 2 stopped\. Repair costs ₹4,500\./);
 
-// What the model writes is checked against the events it names.
-const point = (text, events) => ({ text, events });
-assert.deepEqual(recap.checked({ points: [point('Repair costs ₹9,500.', [1]), point('Nothing happened.', [7]), point('No source.', [])] }, day.events), []);
-const mixed = recap.checked({ points: [point('A gate pass is needed.', [2]), point('A gate pass is needed.', [2]), point('A repair costs ₹4500.', [2])] }, day.events);
-assert.deepEqual(mixed.map(item => [item.text, Boolean(item.added)]), [['A gate pass is needed.', false], ['Machine 2 stopped. Repair costs ₹4,500.', true]], 'an important event is never left out');
-assert.deepEqual(recap.checked({ points: 'x' }, day.events), []);
+// A shortened line may only leave words out. These wrong lines are the kind the real model wrote.
+const ok = (line, source) => recap.faithful(line, source);
+const source = 'Stock count finished. 1,120 bolts were found and 80 are short, so Ravi may order more.';
+assert(ok('1,120 bolts found, 80 short. Ravi may order more.', source));
+for (const wrong of ['1,120 bolts short.', '80 bolts found, 1,120 short. Ravi may order more.', '1,120 bolts found, 80 short. Ravi will order more.',
+  '1,120 bolts found, 80 stolen. Ravi may order more.', source, '']) assert(!ok(wrong, source), wrong);
+assert(!ok('Indigo accepted eight closures.', 'Eight closures were accepted from Indigo Moulding today.'), 'who did what cannot be swapped');
+assert(!ok('Release the payment.', 'Do not release the payment to the bank.'));
+assert(!ok("Don't worry, release the payment.", "Don't release the payment to the bank."));
+assert(!ok('Peak agreed the second payment.', 'Peak Components agreed the payment is not due. The second payment can wait.'));
 
 (async () => {
   const server = (content, models = [{ name: 'qwen2.5:1.5b' }]) => {
@@ -53,37 +57,44 @@ assert.deepEqual(recap.checked({ points: 'x' }, day.events), []);
       return { ok: true, json: async () => url.endsWith('/api/tags') ? { models } : { message: { content } } };
     }, { calls });
   };
-  const good = server(JSON.stringify({ points: [point('Machine 2 stopped and the repair costs ₹4,500.', [1])] }));
-  const summary = await recap.summarise(week, good);
+  file = add(file, { title: 'Office rent paid', details: 'The rent of ₹40,000 was paid to the owner by bank transfer this morning.', important: '' }, 'eeeee');
+  file = add(file, { title: 'नई मशीन आई', details: 'कल चालू होगी', important: '' }, 'ffffff');
+  const reply = (...texts) => JSON.stringify({ lines: texts.map((text, index) => ({ number: index + 1, text })) });
+  const full = recap.build(file, { date: today, scope: 'week', today });
+  const good = server(reply('Stock count 40.', 'Office rent of ₹40,000 paid by bank transfer.'));
+  const summary = await recap.summarise(full, good);
   assert.deepEqual(good.calls.map(([url]) => url), ['http://127.0.0.1:11434/api/tags', 'http://127.0.0.1:11434/api/chat']);
-  const sent = JSON.parse(good.calls[1][1].body);
-  assert.equal(JSON.parse(sent.messages[1].content).events.length, 3);
-  assert.match(sent.messages[0].content, /during one week/);
-  assert.equal(summary.id, 'week:2026-12-21');
+  const sent = JSON.parse(JSON.parse(good.calls[1][1].body).messages.at(-1).content).lines.map(line => line.text);
+  assert.deepEqual(sent.map(line => line.slice(0, 11)), ['Stock count', 'Office rent'], 'important, short and Hindi events are not given to the model');
+  assert.equal(summary.points.length, full.events.length, 'no event is ever left out');
+  assert.deepEqual(summary.points[0], { text: 'Thu, 24 Dec, 2026: Machine 2 stopped. Repair costs ₹4,500.', important: true });
+  assert(summary.points.some(point => point.text.endsWith(': Office rent of ₹40,000 paid by bank transfer.')));
+  assert(summary.points.some(point => point.text.endsWith('नई मशीन आई. कल चालू होगी')));
 
   // Kept for everyone on this computer, once for each day or week, and marked when the events change.
   let kept = recap.keep(recap.keep(file, summary), summary);
   assert.equal(kept.daySummaries.length, 1);
   const read = recap.build(kept, { date: '2026-12-22', scope: 'week', today });
   assert.equal(read.stale, false);
-  assert.match(recap.message(read), /written by offline AI from 3 events/);
+  assert.match(recap.message(read), /Important:\n- .*Machine 2 stopped.*\n\nAlso:/);
+  assert.match(recap.message(read), /Offline AI shortened 2 of 5 events/);
   assert.equal(recap.build(kept, { today }).summary, null, 'the week summary is not shown for a day');
-  const later = add(kept, { title: 'Late news', date: today }, 'eeeee');
+  const later = add(kept, { title: 'Late news', date: today }, 'ggggggg');
   assert.equal(recap.build(later, { date: today, scope: 'week', today }).stale, true);
-  assert.doesNotMatch(recap.message(recap.build(later, { date: today, scope: 'week', today })), /offline AI/, 'an outdated summary is not sent');
+  assert.doesNotMatch(recap.message(recap.build(later, { date: today, scope: 'week', today })), /Offline AI/, 'an outdated summary is not sent');
 
-  await assert.rejects(recap.summarise(week, server('', [])), /not running/);
-  await assert.rejects(recap.summarise(week, async () => { throw new Error('offline'); }), /not running/);
-  await assert.rejects(recap.summarise(week, server('not json')), /reliable summary/);
-  await assert.rejects(recap.summarise(week, server(JSON.stringify({ points: [point('Costs ₹1.', [1])] }))), /reliable summary/);
+  await assert.rejects(recap.summarise(full, server('', [])), /not running/);
+  await assert.rejects(recap.summarise(full, async () => { throw new Error('offline'); }), /not running/);
+  await assert.rejects(recap.summarise(full, server('not json')), /reliably/);
+  await assert.rejects(recap.summarise(full, server(reply('Costs ₹1.', 'Rent unpaid.'))), /reliably/);
+  await assert.rejects(recap.summarise(recap.build(add(blank, {}, 'a'), { today }), good), /nothing for the AI/);
 
-  // A busy week is shortened for the model with important events first.
+  // A busy day gives the model a limited number of events and still lists all of them.
   let busy = blank;
-  for (let index = 0; index < 60; index += 1) busy = add(busy, { title: `Event ${index}`, details: 'x'.repeat(300), important: index === 59 ? 'yes' : '' }, `id-${index}`.slice(0, 5));
-  const long = server(JSON.stringify({ points: [point('Event 59 happened.', [1])] }));
-  const partial = await recap.summarise(recap.build(busy, { today }), long);
-  assert(partial.read < partial.total);
-  assert(long.calls[1][1].body.length < 7000);
+  for (let index = 0; index < 60; index += 1) busy = add(busy, { title: `Event ${index}`, details: 'More words here '.repeat(20), important: '' }, `id-${index}`.slice(0, 5));
+  const long = server(reply('Event 0.'));
+  assert.equal((await recap.summarise(recap.build(busy, { today }), long)).points.length, 60);
+  assert(long.calls[1][1].body.length < 7500);
 
   // Backups carry the log and refuse a damaged one.
   const restored = backup.read(backup.create(kept)).workspace;
