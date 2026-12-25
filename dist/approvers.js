@@ -19,7 +19,7 @@
 
   async function verify(file, name, pin, now = Date.now()) {
     const person = find(file, name);
-    if (!person) throw new Error('This name has no approval PIN. Choose a person listed under Business records, Approval PINs.');
+    if (!person) throw new Error('This name has no approval PIN. Choose a person listed under Settings, Privacy and backup.');
     const missed = failures.get(person.salt) ?? { count: 0, until: 0 };
     if (missed.until > now) throw new Error('Too many wrong PINs. Wait 30 seconds and try again.');
     if (await hash(pin, person.salt) !== person.hash) {

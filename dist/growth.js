@@ -52,7 +52,8 @@
     Object.assign(view, { answer: null, asking: false, question: '', inspection: null, einvoiceError: '', b2bError: '', open: '', supplier: '', notice: '', tallyNotice: '' });
   }
   const example = ctx => ctx.state.mode === 'example';
-  const profileOf = ctx => example(ctx) ? EXAMPLE_PROFILE : saved.profile;
+  // Until a business name is saved here, the one given with the account is used.
+  const profileOf = ctx => example(ctx) ? EXAMPLE_PROFILE : { ...saved.profile, businessName: saved.profile.businessName || globalThis.ClarionAccount?.business?.() || '' };
   const ledgersOf = ctx => example(ctx) ? { ...tally.DEFAULT_LEDGERS, company: EXAMPLE_PROFILE.businessName } : saved.ledgers;
   const b2bOf = ctx => example(ctx) ? (view.sampleB2b ??= { ...gst.parse2b(JSON.stringify(gst.sample2b(today()))), name: 'Example GSTR-2B' }) : saved.b2b;
 
@@ -213,6 +214,12 @@
   }
 
   // ------------------------------------------------------------------ Supplier reminders
+  function languageChoice() {
+    const language = saved.language;
+    return `<div class="business-field"><span class="field-label" id="language-label">Language</span><div class="filters" role="group" aria-labelledby="language-label">
+        ${[['en', 'English'], ['hi', 'हिंदी']].map(([code, label]) => `<button type="button" class="filter ${language === code ? 'active' : ''}" data-business="g-lang" data-lang="${code}" aria-pressed="${language === code}" lang="${code}">${label}</button>`).join('')}</div></div>`;
+  }
+
   function remindersPage(file, ctx) {
     const { ui } = ctx, { esc, option } = ui;
     const profile = profileOf(ctx);
@@ -225,8 +232,7 @@
     return `${head}<section class="panel business-panel"><div class="business-body reminder-controls">
       <div class="business-form business-field"><label for="g-reminder-supplier">Supplier</label><select id="g-reminder-supplier">${option('', `All suppliers (${drafts.length})`, !view.supplier)}
         ${suppliers.map(([key, name]) => option(key, `${name} (${drafts.filter(draft => core.supplierKey(draft.supplier) === key).length})`, view.supplier === key)).join('')}</select></div>
-      <div class="business-field"><span class="field-label" id="language-label">Language</span><div class="filters" role="group" aria-labelledby="language-label">
-        ${[['en', 'English'], ['hi', 'हिंदी']].map(([code, label]) => `<button type="button" class="filter ${language === code ? 'active' : ''}" data-business="g-lang" data-lang="${code}" aria-pressed="${language === code}" lang="${code}">${label}</button>`).join('')}</div></div>
+      ${languageChoice()}
       <p class="muted-copy reminder-sign">${profile.businessName ? `Signed as ${esc(profile.businessName)}${/[.!?]$/.test(profile.businessName) ? '' : '.'}` : 'Add your business name in GST and ITC to sign messages.'}</p></div></section>
       <div class="draft-list">${draftCards(ui, shown, language, 'draft')}</div>`;
   }
@@ -241,16 +247,22 @@
     return `${head}${tabs}${body}`;
   }
 
-  function gstChecks(file, ctx) {
-    const { ui } = ctx, { esc, badge, button } = ui;
-    const profile = profileOf(ctx);
+  // The same form is on the GST page and in Settings, so there is one place where the details are kept.
+  function registration(ctx, profile = profileOf(ctx)) {
+    const { esc } = ctx.ui;
     const own = gst.validateGstin(profile.gstin);
-    const settings = example(ctx)
+    return example(ctx)
       ? `<p class="muted-copy">The example business is ${esc(EXAMPLE_PROFILE.businessName)}, GSTIN ${esc(EXAMPLE_PROFILE.gstin)} (Maharashtra).</p>`
       : `<form class="business-form gst-settings" data-business-form="g-profile"><label for="g-gstin">Your GSTIN<input id="g-gstin" name="gstin" value="${esc(profile.gstin)}" maxlength="20" autocomplete="off" spellcheck="false" placeholder="27ABCDE1234F1Z5"></label>
          <label for="g-business">Business name<input id="g-business" name="businessName" value="${esc(profile.businessName)}" maxlength="80" placeholder="Used to sign supplier messages"></label>
          <button class="button button-dark button-small" type="submit">Save</button></form>
          ${profile.gstin ? `<p class="muted-copy">${own.valid ? `Valid GSTIN, registered in ${esc(own.stateName)}.` : esc(own.reason)}</p>` : ''}`;
+  }
+
+  function gstChecks(file, ctx) {
+    const { ui } = ctx, { esc, badge, button } = ui;
+    const profile = profileOf(ctx);
+    const settings = registration(ctx, profile);
     const result = reconciled(ctx, file);
     const b2b = b2bOf(ctx);
     const invoices = file.records.filter(record => record.type === 'invoice');
@@ -445,10 +457,18 @@
     return pages[id] ? pages[id](file, ctx) : '';
   }
 
+  function settingsSection(ctx) {
+    if (view.page !== 'preferences') Object.assign(view, { page: 'preferences', notice: '', b2bError: '' });
+    const { info } = ctx.ui;
+    return `<section class="panel business-panel" aria-labelledby="business-title"><div class="panel-heading"><h2 id="business-title">Your business</h2></div><div class="business-body">${view.b2bError ? info(view.b2bError, 'warn') : ''}${view.notice ? info(view.notice) : ''}${registration(ctx)}</div></section>
+      <section class="panel business-panel" aria-labelledby="messages-title"><div class="panel-heading"><h2 id="messages-title">Supplier messages</h2></div><div class="business-body">${languageChoice()}</div></section>`;
+  }
+
   // Sections shown inside existing pages: the scorecard on Supplier evidence, price watch on Scenario planning.
   function section(name, file, ctx) {
     sync(ctx);
     if (!file) return '';
+    if (name === 'settings') return settingsSection(ctx);
     return name === 'scorecard' ? scorecardSection(file, ctx) : name === 'prices' ? pricesSection(file, ctx) : '';
   }
 

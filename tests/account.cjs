@@ -128,6 +128,93 @@ const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.ex
     await signIn('asha@example.com', 'a new password');
     await button('Sign out').waitFor();
 
+    // Settings is at the foot of the menu, with People and backup inside it. Search is in the menu.
+    assert.equal(await page.locator('#navigation').getByRole('link', { name: 'Settings' }).count(), 0);
+    assert.equal(await page.getByText('Works without internet').count(), 0);
+    await page.locator('.sidebar #find-tool').click();
+    await page.locator('#tool-finder').getByRole('link', { name: /Privacy and backup/ }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.goto(`${url}#overview`);
+    assert.deepEqual(await page.locator('.section-tab').allInnerTexts(), ['Home', 'Owner report']);
+    await page.locator('#settings-nav').getByRole('link', { name: 'Settings' }).click();
+    await heading('Account').waitFor();
+    assert.equal(await page.locator('#settings-nav .nav-link').getAttribute('aria-current'), 'page');
+    assert.equal(await page.locator('#navigation [aria-current]').count(), 0);
+    assert.deepEqual(await page.locator('.section-tab').allInnerTexts(), ['Account', 'People and roles', 'Preferences', 'Privacy and backup']);
+
+    // A person's own login changes only with the current password.
+    const mine = kind => page.locator(`[data-mine=${kind}]`);
+    await mine('details').locator('[name=name]').fill('Asha R');
+    await mine('details').locator('[name=current]').fill('not the password');
+    await mine('details').locator('button').click();
+    await mine('details').getByText('Your current password is wrong.').waitFor();
+    assert.equal(await mine('details').locator('[name=name]').inputValue(), 'Asha R', 'A failed save keeps what was typed.');
+    await mine('details').locator('[name=current]').fill('a new password');
+    await mine('details').locator('button').click();
+    await page.getByText('Details saved.').waitFor();
+    await page.locator('.account-who').getByText('Asha R', { exact: true }).waitFor();
+    await mine('password').locator('[name=current]').fill('a new password');
+    await button('Make one for me').click();
+    const made = await mine('password').locator('[name=password]').inputValue();
+    assert.equal(made.length, 16);
+    await mine('password').locator('button').click();
+    await page.getByText('Password changed.').waitFor();
+    await mine('code').locator('[name=current]').fill(made);
+    await mine('code').locator('button').click();
+    const renewed = await page.locator('main .account-code').innerText();
+    await shot('settings-account');
+    await page.locator('main').getByRole('button', { name: 'I have saved it' }).click();
+    await page.locator('main').getByRole('button', { name: 'Sign out', exact: true }).click();
+    await heading('Sign in').waitFor();
+    await signIn('asha@example.com', 'a new password');
+    await says('The email or password is wrong.');
+    await recover(renewed, 'a new password');
+    await heading('Save your recovery code').waitFor();
+    await page.getByLabel('I have saved this code').check();
+    await button('Open Clarion').click();
+
+    // Preferences: the theme follows both controls, and the GST details are the same ones as on the GST page.
+    await page.goto(`${url}#preferences`);
+    await heading('Preferences').waitFor();
+    const theme = () => page.evaluate(() => document.documentElement.dataset.theme);
+    await button('Dark').click();
+    assert.equal(await theme(), 'dark');
+    await page.locator('#theme-toggle').click();
+    assert.equal(await theme(), 'light');
+    assert.equal(await button('Light').getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.getByLabel('Business name').inputValue(), 'Rao Traders', 'The name given with the account is used until another is saved.');
+    await page.getByLabel('Your GSTIN').fill('27AAECS4821F1ZX');
+    await button('Save').click();
+    await page.locator('main').getByText(/^Not saved\./).waitFor();
+    await page.getByLabel('Your GSTIN').fill('27AAECS4821F1ZH');
+    await button('Save').click();
+    await page.locator('main').getByText('Registration saved.').waitFor();
+    await button('हिंदी').click();
+    await shot('settings-preferences');
+    await page.goto(`${url}#gst`);
+    await heading('GST and Tally').waitFor();
+    assert.equal(await page.getByLabel('Your GSTIN').inputValue(), '27AAECS4821F1ZH');
+    await page.goto(`${url}#privacy`);
+    await heading('Privacy and backup').waitFor();
+    if (process.env.RELAY_SHOTS) { await delay(900); await page.screenshot({ path: `${process.env.RELAY_SHOTS}/settings-privacy.png`, fullPage: true }); }
+    for (const width of [320, 700, 900, 1100]) {
+      await page.setViewportSize({ width, height: 800 });
+      for (const id of ['settings', 'people', 'preferences', 'privacy']) {
+        await page.goto(`${url}#${id}`);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${id} must fit ${width} px.`);
+      }
+    }
+    await page.setViewportSize({ width: 390, height: 800 });
+    await button('Open menu').click();
+    await shot('menu-phone');
+    await page.locator('#settings-nav .nav-link').click();
+    await page.locator('#settings-nav').waitFor({ state: 'hidden' });
+    await button('Open menu').click();
+    await page.locator('#find-tool').click();
+    await page.locator('#finder-query').waitFor();
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 1440, height: 900 });
+
     // The owner adds people. Each gets a first password, chooses their own, and can do only what their role allows.
     const own = 'a new password';
     await page.goto(`${url}#people`);
@@ -181,8 +268,21 @@ const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.ex
     assert.equal(await page.locator('.people-form, .people-row select, .people-row button').count(), 0);
     await page.goto(`${url}#records`);
     await heading('All records').waitFor();
-    for (const action of ['backup-save', 'delete-record', 'auto-backup-pick']) assert.equal(await page.locator(`[data-business=${action}]`).count(), 0, action);
-    assert.equal(await page.locator('#backup-file, [data-business-form=approver-save], [data-business-form=backup-sealed]').count(), 0);
+    const ownerOnly = async () => {
+      for (const action of ['backup-save', 'delete-record', 'auto-backup-pick']) assert.equal(await page.locator(`[data-business=${action}]`).count(), 0, action);
+      assert.equal(await page.locator('#backup-file, [data-business-form=approver-save], [data-business-form=backup-sealed], [data-business-form=archive-preview]').count(), 0);
+    };
+    await page.locator('main').getByRole('link', { name: 'AC-1', exact: true }).click();
+    await ownerOnly();
+    await page.goto(`${url}#privacy`);
+    await page.getByText('Only the owner can back up, restore or archive records.').waitFor();
+    await ownerOnly();
+    await page.goto(`${url}#settings`);
+    await page.getByText('The owner sets your name, email and role.').waitFor();
+    assert.equal(await page.locator('[data-mine=details], [data-mine=code]').count(), 0);
+    await assert.rejects(page.evaluate(() => globalThis.ClarionAccount.renewCode({ current: 'priya own password' })), /Only the owner/);
+    await page.goto(`${url}#records`);
+    await heading('All records').waitFor();
     // Putting a removed control back into the page does not get past the check behind it.
     const records = () => page.evaluate(() => globalThis.RelayMemory.load('work').then(file => ({ records: file.records, reviews: file.invoiceReviews ?? [], events: file.events })));
     const [saved] = (await records()).records;

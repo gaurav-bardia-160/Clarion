@@ -76,7 +76,7 @@ const heads = 'Invoice Number,Supplier,Invoice Date,Currency,Subtotal,Tax,Invoic
     await main.getByText(/currency unclear/).first().waitFor();
 
     // Set an approval PIN, then approve a rounded bill with a reason.
-    await page.goto(`${url}#records`);
+    await page.goto(`${url}#privacy`);
     const pins = page.getByRole('region', { name: 'Approval PINs' });
     await pins.getByLabel('Person who approves').fill('Asha Rao');
     await pins.getByLabel('New PIN, 4 to 12 digits').fill('4821');
@@ -114,6 +114,7 @@ const heads = 'Invoice Number,Supplier,Invoice Date,Currency,Subtotal,Tax,Invoic
     assert(!(await labels()).includes('INV-12'));
 
     // An encrypted backup opens only with its password.
+    await page.goto(`${url}#privacy`);
     await page.getByText('Save with a password', { exact: true }).click();
     await page.getByLabel('Backup password, 8 or more characters').fill('correct horse');
     let download = page.waitForEvent('download');
@@ -124,7 +125,7 @@ const heads = 'Invoice Number,Supplier,Invoice Date,Currency,Subtotal,Tax,Invoic
 
     // Archive downloads everything first, then removes only finished old records.
     await add(`${heads}OLD-1,Acme Traders,01/05/2024,INR,100,18,118`, 1);
-    await page.goto(`${url}#records`);
+    await page.goto(`${url}#privacy`);
     await page.getByLabel('Archive finished records dated before').fill('2025-04-01');
     await page.getByRole('button', { name: 'Check what can be archived' }).click();
     await main.getByText('Archive 1 records?').waitFor();

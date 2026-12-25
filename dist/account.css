@@ -42,6 +42,10 @@
 .account-actions { margin: .8rem 0 1.5rem; }
 .account-card > .account-keep { margin-bottom: 1.15rem; }
 .account-who + .sidebar-foot { margin-top: 0; }
+.sidebar-foot { display: block; padding: .6rem 0 0; }
+.sidebar .find-trigger { flex: none; width: 100%; min-width: 0; margin: 0 0 1rem; justify-content: flex-start; padding-inline: .85rem; }
+.sidebar .find-trigger > span:nth-child(2) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar .find-trigger kbd { display: block; flex: none; }
 .account-who { display: flex; flex: none; margin-top: auto; align-items: center; justify-content: space-between; gap: .6rem; padding: .85rem .4rem; border-top: 1px solid var(--rule); }
 .account-who > div { min-width: 0; }
 .account-who strong, .account-who small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -68,7 +72,16 @@
 .people-given dt { color: var(--graphite); }
 .people-given dd { margin: 0; overflow-wrap: anywhere; font-weight: 600; }
 .people-given .account-mono { font-family: var(--mono); user-select: all; }
-@media (max-width: 60rem) { .people-form { grid-template-columns: 1fr; } }
+.business-body > .business-field { justify-items: start; }
+.business-body > .business-field .filters { width: fit-content; }
+.mine-form { grid-template-columns: 1fr 1fr 1fr auto; }
+[data-mine=password] { grid-template-columns: 1fr 1fr auto; }
+[data-mine=code] { grid-template-columns: minmax(0, 20rem) auto; justify-content: start; }
+.mine-form + .muted-copy, .muted-copy + .mine-form, .mine-list + .muted-copy, .people-page .muted-copy + .button { margin-top: .9rem; }
+.mine-list { display: grid; grid-template-columns: max-content 1fr; gap: .5rem 1.25rem; margin: 0; }
+.mine-list dt { color: var(--graphite); }
+.mine-list dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+@media (max-width: 60rem) { .people-form, .mine-form[data-mine] { grid-template-columns: 1fr; } }
 @media (max-width: 52rem) {
   .account { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .account-side { min-height: 0; padding: 1.4rem 1.5rem; }

@@ -16,7 +16,7 @@
   const account = globalThis.ClarionAccount;
   const views = { 'my-work': 'My work', desk: 'Order desk', impact: 'Business impact', actions: 'Action queue', handover: 'Shift handover', guides: 'Problem guides',
     intake: 'Universal import', records: 'Business records', planning: 'Scenario planning', verification: 'Invoice verification',
-    commitments: 'Commitments', suppliers: 'Supplier evidence', ...(globalThis.ClarionGrowth?.VIEWS ?? {}) };
+    commitments: 'Commitments', suppliers: 'Supplier evidence', preferences: 'Preferences', privacy: 'Privacy and backup', ...(globalThis.ClarionGrowth?.VIEWS ?? {}) };
   const state = { mode: 'work', data: null, sample: null, staged: [], error: '', busy: false, notice: '', selected: '', typeFilter: '', query: '', issueFilter: 'Open', actionFilter: 'Active' };
   const personPreference = 'relay-work-person-v1';
   function savedPerson() {
@@ -287,7 +287,7 @@
       <section class="panel business-panel"><div class="panel-heading"><h2>Business memory</h2></div><div class="business-body memory-summary"><dl><div><dt>Approved specification baselines</dt><dd>${result.specsBySku.size}</dd></div><div><dt>Suppliers in transaction history</dt><dd>${knownSuppliers.size}</dd></div><div><dt>Recorded review decisions</dt><dd>${file.reviewHistory.length}</dd></div></dl>
         <h3>Recurring confirmed findings</h3>${[...repeats.values()].some(item => item.count > 1) ? `<ul class="plain-list">${[...repeats.values()].filter(item => item.count > 1).sort((a, b) => b.count - a.count).slice(0, 6).map(item => `<li><strong>${esc(item.title)}</strong><br>${esc(item.supplier || 'Across product or order records')} · ${item.count} distinct reviewed occurrences</li>`).join('')}</ul>` : '<p class="muted-copy">Repeated issues appear after reviewers confirm distinct occurrences.</p>'}
         ${file.reviewHistory.length ? `<h3>Latest decisions</h3><ul class="plain-list">${file.reviewHistory.slice(-4).reverse().map(item => `<li>${esc(item.status)} · ${esc(item.title)}<br><small>${esc(item.author)} · ${esc(item.note)}</small></li>`).join('')}</ul>` : ''}</div></section></div>
-      ${state.editing || selected ? recordDetail(file, selected, result) : ''}${backupPanel(file)}`;
+      ${state.editing || selected ? recordDetail(file, selected, result) : ''}${backupNote(file)}`;
   }
 
   const backupKey = 'clarion-last-backup-v1';
@@ -369,6 +369,31 @@
         <label>New PIN, 4 to 12 digits<input name="newPin" type="password" inputmode="numeric" autocomplete="new-password" minlength="4" maxlength="12" pattern="[0-9]{4,12}"></label>
         ${people.length ? '<label>Confirmed by<input name="author" maxlength="80" required></label><label>PIN of the person confirming<input name="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="12" required></label>' : ''}</div>
         <div class="page-actions"><button class="button button-outline button-small" name="method" value="save">Save PIN</button>${people.length ? '<button class="button button-outline button-small" name="method" value="remove">Remove person</button>' : ''}</div></form></div></section>`;
+  }
+
+  // The backup itself is in Settings. The reminder stays next to the records it protects.
+  function backupNote(file) {
+    if (state.mode === 'example' || account.refusal('backup-save')) return '';
+    const last = lastBackup(), late = file.records.length && (last === null || Date.now() - last > 7 * 864e5);
+    return `<p class="${late ? 'business-notice warn' : 'muted-copy'}">${late ? 'These records have no recent backup. ' : ''}Backup, archive and approval PINs are in <a class="business-link" href="#privacy">Settings</a>.</p>`;
+  }
+
+  function preferencesPage(file) {
+    const theme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+    return `${headline('Preferences', 'How Clarion looks and what it knows about your business.')}
+      <section class="panel business-panel" aria-labelledby="look-title"><div class="panel-heading"><h2 id="look-title">Appearance</h2></div><div class="business-body"><div class="filters" role="group" aria-labelledby="look-title">
+        ${[['light', 'Light'], ['dark', 'Dark']].map(([id, label]) => `<button type="button" class="filter ${theme === id ? 'active' : ''}" data-theme-choice="${id}" aria-pressed="${theme === id}">${label}</button>`).join('')}</div></div></section>
+      ${globalThis.ClarionGrowth?.section('settings', file, growthContext()) ?? ''}`;
+  }
+
+  function privacyPage(file) {
+    const reason = account.refusal('backup-save');
+    return `${headline('Privacy and backup', 'Where your data is, and how to keep a copy.')}
+      <section class="panel business-panel" aria-labelledby="privacy-title"><div class="panel-heading"><h2 id="privacy-title">Your data stays on this computer</h2></div><div class="business-body"><ul class="plain-list">
+        <li>Clarion works without internet. Bills, orders and logins are kept in this browser, on this computer.</li>
+        <li>Nothing is sent to us. A message leaves only when you press WhatsApp or Email.</li>
+        <li>A login locks the screen. It does not encrypt the records, so also use a password on the computer itself.</li></ul></div></section>
+      ${reason ? info('Only the owner can back up, restore or archive records.') : state.mode === 'example' ? info('This is sample data. Go back to your data to use backup, archive and approval PINs.') : backupPanel(file)}`;
   }
 
   function backupPanel(file) {
@@ -543,6 +568,7 @@
       planning: current => planningPage(current) + (globalThis.ClarionGrowth?.section('prices', current, growthContext()) ?? ''),
       handover: () => shiftBoard.render(file, ui, state), guides: () => guides.render(file, ui, state),
       verification: () => verification.render(file, ui, state), commitments: () => commitments.render(file, ui, state),
+      preferences: preferencesPage, privacy: privacyPage,
       suppliers: () => globalThis.RelaySuppliers.render(file, { ...ui, headline: (title, desc) => ui.headline(title, desc) + (globalThis.ClarionGrowth?.section('scorecard', file, growthContext()) ?? '') }, state) }[view] ?? (current => globalThis.ClarionGrowth.render(view, current, growthContext())))(file);
     return `<div class="business-view" aria-busy="${state.busy}">${state.error ? info(state.error, 'warn') : ''}${state.notice ? info(state.notice) : ''}${state.busy ? info('Processing local records…') : ''}${content}</div>`;
   }

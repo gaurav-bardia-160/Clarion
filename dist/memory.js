@@ -75,7 +75,7 @@
       const fields = previous && !replace ? { ...previous.fields, ...incoming.fields } : incoming.fields;
       if (impact.missing(incoming.type, fields).length) throw new Error('Fill in each required record field before saving.');
       if (previous && sameFields(previous.fields, fields)) continue;
-      if (current.size >= impact.RECORD_LIMIT && !previous) throw new Error(`This workspace is full. Clarion holds up to ${impact.RECORD_LIMIT.toLocaleString('en-IN')} records, so these were not saved. Archive old records under Business records, then try again.`);
+      if (current.size >= impact.RECORD_LIMIT && !previous) throw new Error(`This workspace is full. Clarion holds up to ${impact.RECORD_LIMIT.toLocaleString('en-IN')} records, so these were not saved. Archive old records under Settings, Privacy and backup, then try again.`);
       // A record saved by an older version can hold this id for a different document.
       let id = previous?.id ?? incoming.id;
       for (let copy = 2; !previous && current.has(id); copy += 1) id = `${incoming.id}~${copy}`;
