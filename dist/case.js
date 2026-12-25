@@ -10,16 +10,18 @@
   const trim = value => String(value ?? '').slice(0, 700);
   const key = value => String(value ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
+  // Encrypted with the records once there is an account.
+  const kept = globalThis.ClarionAccount?.settings ?? { get: name => localStorage.getItem(name), set: (name, value) => localStorage.setItem(name, value) };
   function read() {
     try {
-      const saved = JSON.parse(localStorage.getItem(storageKey));
+      const saved = JSON.parse(kept.get(storageKey));
       return { work: saved?.work?.entries && saved?.work?.reviews ? saved.work : blank(),
         sample: saved?.sample?.entries && saved?.sample?.reviews ? saved.sample : blank() };
     } catch { return { work: blank(), sample: blank() }; }
   }
 
   function persist(state) {
-    try { localStorage.setItem(storageKey, JSON.stringify(state)); return true; }
+    try { kept.set(storageKey, JSON.stringify(state)); return true; }
     catch { return false; }
   }
 

@@ -20,7 +20,7 @@
   const state = { mode: 'work', data: null, sample: null, staged: [], error: '', busy: false, notice: '', selected: '', typeFilter: '', query: '', issueFilter: 'Open', actionFilter: 'Active' };
   const personPreference = 'relay-work-person-v1';
   function savedPerson() {
-    try { return (localStorage.getItem(personPreference) ?? '').slice(0, 80); } catch { return ''; }
+    try { return (account.settings.get(personPreference) ?? '').slice(0, 80); } catch { return ''; }
   }
   state.workPerson = savedPerson();
   state.attentionFilter = 'All';
@@ -392,7 +392,8 @@
       <section class="panel business-panel" aria-labelledby="privacy-title"><div class="panel-heading"><h2 id="privacy-title">Your data stays on this computer</h2></div><div class="business-body"><ul class="plain-list">
         <li>Clarion works without internet. Bills, orders and logins are kept in this browser, on this computer.</li>
         <li>Nothing is sent to us. A message leaves only when you press WhatsApp or Email.</li>
-        <li>A login locks the screen. It does not encrypt the records, so also use a password on the computer itself.</li></ul></div></section>
+        ${account.exists() ? '<li>The saved records are encrypted. Without a password or the recovery code nobody can open them, including us, so keep a backup too.</li><li>Backup files are readable by anyone unless you save them with a password.</li>' : '<li>The saved records are not encrypted. Create an account to encrypt them.</li>'}
+        <li>Roles are kept by the app on this computer. Give a login only to people you trust, and use a password on the computer itself.</li></ul></div></section>
       ${reason ? info('Only the owner can back up, restore or archive records.') : state.mode === 'example' ? info('This is sample data. Go back to your data to use backup, archive and approval PINs.') : backupPanel(file)}`;
   }
 
@@ -1161,7 +1162,7 @@
         state.workPerson = String(values.person ?? '').trim().slice(0, 80);
         state.workFilter = 'My assignments';
         if (state.mode === 'work') {
-          try { localStorage.setItem(personPreference, state.workPerson); } catch { /* Use the selection for this visit. */ }
+          try { account.settings.set(personPreference, state.workPerson); } catch { /* Use the selection for this visit. */ }
         }
         refresh(); break;
       case 'record-delivery': {

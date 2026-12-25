@@ -124,4 +124,6 @@ With Node.js 20 or later, run `npm test` for the local rules and folder scanner 
 
 The first person to open Clarion can create the owner account or carry on without one. The owner adds managers and staff in **Settings > People and roles** and gives each a first password, which they replace when they sign in. Staff cannot approve bills. Only the owner can delete, archive, restore, back up and change people.
 
-Logins are kept in this browser as salted hashes. They lock the screen; they do not encrypt records or check that an email is real, and they do not work on another computer. If the owner forgets the password, the recovery code sets a new one.
+Once there is an account, saved records and business settings are encrypted (AES-256-GCM) with one random key. Each password, and the owner's recovery code, locks a copy of that key (PBKDF2-SHA-256, 600,000 rounds). Without one of them the records cannot be opened, so keep a backup. An unused window locks after 15 minutes; the owner can change this in **Settings > Account**.
+
+Limits: everyone who signs in holds the same key, so roles are enforced by the app and not by the encryption. "Keep me signed in" keeps the key in that browser. While someone is signed in, the key is in that window's session storage. Emails are not checked, and a login does not work on another computer. Backup files and the automatic backup folder are readable unless saved with a password. `tests/security.cjs` tries to break in.

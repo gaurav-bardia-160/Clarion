@@ -113,11 +113,11 @@ const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.ex
 
     // Recovery needs the code, works in any letter case, and replaces both the password and the code.
     const recover = async (value, next) => { await button('Forgot password?').click(); await page.getByLabel('Email').fill('asha@example.com'); await page.getByLabel('Recovery code').fill(value); await password().fill(next); await button('Save and sign in').click(); };
-    await recover('AAAA-AAAA-AAAA-AAAA-AAAA', 'a new password');
+    await recover('AAAA-AAAA-AAAA-AAAA-AAAA', 'maple bridge 604');
     await says('The email or recovery code is wrong.');
     await shot('recover');
     await button('Back to sign in').click();
-    await recover(code.toLowerCase().replaceAll('-', ' '), 'a new password');
+    await recover(code.toLowerCase().replaceAll('-', ' '), 'maple bridge 604');
     await heading('Save your recovery code').waitFor();
     assert.notEqual(await page.locator('.account-code').innerText(), code);
     await page.getByLabel('I have saved this code').check();
@@ -125,7 +125,7 @@ const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.ex
     await button('Sign out').click();
     await signIn('asha@example.com', secret);
     await says('The email or password is wrong.');
-    await signIn('asha@example.com', 'a new password');
+    await signIn('asha@example.com', 'maple bridge 604');
     await button('Sign out').waitFor();
 
     // Settings is at the foot of the menu, with People and backup inside it. Search is in the menu.
@@ -149,11 +149,11 @@ const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.ex
     await mine('details').locator('button').click();
     await mine('details').getByText('Your current password is wrong.').waitFor();
     assert.equal(await mine('details').locator('[name=name]').inputValue(), 'Asha R', 'A failed save keeps what was typed.');
-    await mine('details').locator('[name=current]').fill('a new password');
+    await mine('details').locator('[name=current]').fill('maple bridge 604');
     await mine('details').locator('button').click();
     await page.getByText('Details saved.').waitFor();
     await page.locator('.account-who').getByText('Asha R', { exact: true }).waitFor();
-    await mine('password').locator('[name=current]').fill('a new password');
+    await mine('password').locator('[name=current]').fill('maple bridge 604');
     await button('Make one for me').click();
     const made = await mine('password').locator('[name=password]').inputValue();
     assert.equal(made.length, 16);
@@ -166,9 +166,9 @@ const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.ex
     await page.locator('main').getByRole('button', { name: 'I have saved it' }).click();
     await page.locator('main').getByRole('button', { name: 'Sign out', exact: true }).click();
     await heading('Sign in').waitFor();
-    await signIn('asha@example.com', 'a new password');
+    await signIn('asha@example.com', 'maple bridge 604');
     await says('The email or password is wrong.');
-    await recover(renewed, 'a new password');
+    await recover(renewed, 'maple bridge 604');
     await heading('Save your recovery code').waitFor();
     await page.getByLabel('I have saved this code').check();
     await button('Open Clarion').click();
@@ -216,7 +216,7 @@ const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.ex
     await page.setViewportSize({ width: 1440, height: 900 });
 
     // The owner adds people. Each gets a first password, chooses their own, and can do only what their role allows.
-    const own = 'a new password';
+    const own = 'maple bridge 604';
     await page.goto(`${url}#people`);
     await heading('People and roles').waitFor();
     const addPerson = async (name, email, role) => {
@@ -250,7 +250,7 @@ const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.ex
     await password().fill(given);
     await button('Save and open Clarion').click();
     await says('different from the first one');
-    await password().fill('priya own password');
+    await password().fill('violet kettle 58');
     await button('Save and open Clarion').click();
     await button('Sign out').waitFor();
     await page.goto(`${url}#intake`);
@@ -280,7 +280,7 @@ const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.ex
     await page.goto(`${url}#settings`);
     await page.getByText('The owner sets your name, email and role.').waitFor();
     assert.equal(await page.locator('[data-mine=details], [data-mine=code]').count(), 0);
-    await assert.rejects(page.evaluate(() => globalThis.ClarionAccount.renewCode({ current: 'priya own password' })), /Only the owner/);
+    await assert.rejects(page.evaluate(() => globalThis.ClarionAccount.renewCode({ current: 'violet kettle 58' })), /Only the owner/);
     await page.goto(`${url}#records`);
     await heading('All records').waitFor();
     // Putting a removed control back into the page does not get past the check behind it.
@@ -299,7 +299,7 @@ const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.ex
     // A manager approves under their own name, whatever is typed into the form.
     await swap('manoj@example.com', managerGiven);
     await heading('Choose your password').waitFor();
-    await password().fill('manoj own password');
+    await password().fill('copper lantern 23');
     await button('Save and open Clarion').click();
     await button('Sign out').waitFor();
     await openBill();
@@ -317,7 +317,7 @@ const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.ex
     const theirs = await context.newPage();
     await theirs.goto(url);
     await theirs.getByLabel('Email').fill('priya@example.com');
-    await theirs.locator('#account-password').fill('priya own password');
+    await theirs.locator('#account-password').fill('violet kettle 58');
     await theirs.getByRole('button', { name: 'Sign in', exact: true }).click();
     await theirs.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
     await page.goto(`${url}#people`);
@@ -331,23 +331,47 @@ const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.ex
     await theirs.close();
     await button('New password for Manoj').click();
     await heading('First password for Manoj').waitFor();
-    await swap('manoj@example.com', 'manoj own password');
+    await swap('manoj@example.com', 'copper lantern 23');
     await says('The email or password is wrong.');
 
-    // An account from the first version of the login page becomes the owner.
+    // An account from before the records were encrypted: the owner signs in once, and the readable records become encrypted ones.
     const older = await (await browser.newContext()).newPage();
-    await older.goto(url);
+    older.on('pageerror', error => unexpected.push(error.message));
+    await older.addInitScript(() => { if (!sessionStorage.seeded) { sessionStorage.seeded = '1'; localStorage['clarion-account-v1'] = '{"skipped":true}'; } });
+    await older.goto(`${url}#intake`);
+    await older.getByLabel('Paste text').fill(bill);
+    await older.getByRole('button', { name: 'Read this text' }).click();
+    await older.getByRole('button', { name: 'Save 1 reviewed record' }).click();
+    await older.locator('main').getByText('1 reviewed record(s) processed.', { exact: true }).waitFor();
     await older.evaluate(async () => {
-      await globalThis.ClarionAccount.create({ name: 'Old', business: 'Shop', email: 'old@example.com', password: 'old password', keep: false });
-      const { business, people: [{ id, role, ...owner }] } = JSON.parse(localStorage['clarion-account-v1']);
-      localStorage['clarion-account-v1'] = JSON.stringify({ business, ...owner });
-      sessionStorage.clear();
+      const hash = async secret => {
+        const salt = '0123456789abcdef0123456789abcdef', bytes = Uint8Array.from(salt.match(/../g), pair => parseInt(pair, 16));
+        const source = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), 'PBKDF2', false, ['deriveBits']);
+        const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: bytes, iterations: 310000 }, source, 256);
+        return { salt, hash: [...new Uint8Array(bits)].map(value => value.toString(16).padStart(2, '0')).join('') };
+      };
+      const person = async (id, name, role) => ({ id, name, email: `${id}@example.com`, role, password: await hash('old password 7'), signedOutAt: 0, missed: 0, waitUntil: 0 });
+      localStorage['clarion-growth-v1'] = JSON.stringify({ profile: { gstin: '27AAECS4821F1ZH', businessName: 'Old Shop' } });
+      localStorage['clarion-account-v1'] = JSON.stringify({ business: 'Old Shop', people: [{ ...await person('boss', 'Old Boss', 'Owner'), recovery: await hash('AAAA') }, await person('helper', 'Old Helper', 'Staff')] });
     });
     await older.reload();
-    await older.getByLabel('Email').fill('old@example.com');
-    await older.locator('#account-password').fill('old password');
-    await older.getByRole('button', { name: 'Sign in', exact: true }).click();
+    const oldSignIn = async email => { await older.getByLabel('Email').fill(email); await older.locator('#account-password').fill('old password 7'); await older.getByRole('button', { name: 'Sign in', exact: true }).click(); };
+    await oldSignIn('helper@example.com');
+    await older.getByText('The owner has to sign in once', { exact: false }).waitFor();
+    await oldSignIn('boss@example.com');
+    await older.getByRole('heading', { name: 'Save your recovery code' }).waitFor();
+    await older.getByLabel('I have saved this code').check();
+    await older.getByRole('button', { name: 'Open Clarion' }).click();
     await older.locator('.account-who').getByText('Owner').waitFor();
+    await older.goto(`${url}#records`);
+    await older.getByRole('link', { name: 'AC-1', exact: true }).waitFor();
+    await older.goto(`${url}#preferences`);
+    assert.equal(await older.getByLabel('Business name').inputValue(), 'Old Shop');
+    assert.equal(await older.evaluate(() => localStorage['clarion-growth-v1']), undefined);
+    await older.goto(`${url}#people`);
+    await older.getByText('Needs a new password from you').waitFor();
+    await older.getByRole('button', { name: 'New password for Old Helper' }).click();
+    await older.getByRole('heading', { name: 'First password for Old Helper' }).waitFor();
 
     // Without an account the app opens as before, and an account can be added later.
     const plain = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();

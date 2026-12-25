@@ -15,9 +15,11 @@
   const VIEWS = Object.freeze({ ask: 'Ask Clarion', reminders: 'Supplier reminders', gst: 'GST and ITC', report: 'Owner report' });
   const GST_TABS = [['checks', 'GST checks'], ['einvoice', 'E-invoice reader'], ['tally', 'Tally export']];
 
+  // Encrypted with the records once there is an account.
+  const kept = globalThis.ClarionAccount?.settings ?? { get: name => globalThis.localStorage?.getItem(name), set: (name, value) => globalThis.localStorage.setItem(name, value) };
   function readStore() {
     try {
-      const value = JSON.parse(globalThis.localStorage?.getItem(STORE) ?? '{}');
+      const value = JSON.parse(kept.get(STORE) ?? '{}');
       return value && typeof value === 'object' ? value : {};
     } catch { return {}; }
   }
@@ -29,7 +31,7 @@
     b2b: Array.isArray(stored.b2b?.rows) ? stored.b2b : null
   };
   function persist() {
-    try { globalThis.localStorage.setItem(STORE, JSON.stringify(saved)); return true; } catch { return false; }
+    try { kept.set(STORE, JSON.stringify(saved)); return true; } catch { return false; }
   }
 
   // Used by backup and restore. GSTR-2B rows are left out: download them from the portal again.

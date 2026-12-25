@@ -1,9 +1,13 @@
 // The login page. Runs in the head, before the page is drawn, so nothing shows before sign-in.
-// One business per computer, with a login for each person. The password is kept only as a salted hash on this computer. This is a screen lock:
-// it does not encrypt saved records, and the email is not checked. An online account service would replace `store` below.
+// One business per computer, with a login for each person. Records are encrypted with one random key. Each person's password
+// (and the owner's recovery code) locks a copy of that key, so without one of them the saved records cannot be read.
+// Roles are kept by the app, not by the encryption: everyone who signs in holds the same key. Emails are not checked.
 (() => {
   'use strict';
-  const KEY = 'clarion-account-v1', SESSION = 'clarion-session-v1', ROUNDS = 310000, SHORTEST = 10;
+  const KEY = 'clarion-account-v1', SESSION = 'clarion-session-v1', ROUNDS = 600000, OLD_ROUNDS = 310000, SHORTEST = 10;
+  const READY = 'clarion-ready-v1', ACTIVE = 'clarion-active-v1', OPEN = 'clarion-open:';
+  // Settings that hold business details. They are encrypted too once there is an account.
+  const PRIVATE = ['clarion-growth-v1', 'relay-cases-v2', 'relay-work-person-v1'];
   const SETS = ['abcdefghijkmnpqrstuvwxyz', 'ABCDEFGHJKLMNPQRSTUVWXYZ', '23456789', '!@#$%&*?'];
   const page = globalThis.document?.documentElement;
 
@@ -34,19 +38,126 @@
   const tidyCode = code => String(code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
   const hex = bytes => Array.from(new Uint8Array(bytes), value => value.toString(16).padStart(2, '0')).join('');
-  async function seal(secret, salt = hex(globalThis.crypto.getRandomValues(new Uint8Array(16)))) {
+  const unhex = text => Uint8Array.from(text.match(/../g) ?? [], pair => parseInt(pair, 16));
+  const random = size => globalThis.crypto.getRandomValues(new Uint8Array(size));
+  const encode = text => new TextEncoder().encode(text);
+
+  /* ---------- the lock on the records ---------- */
+  async function derive(secret, salt, rounds, use) {
     const { subtle } = globalThis.crypto;
-    const source = await subtle.importKey('raw', new TextEncoder().encode(secret), 'PBKDF2', false, ['deriveBits']);
-    const bytes = Uint8Array.from(salt.match(/../g), pair => parseInt(pair, 16));
-    return { salt, hash: hex(await subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: bytes, iterations: ROUNDS }, source, 256)) };
+    const source = await subtle.importKey('raw', encode(secret), 'PBKDF2', false, ['deriveKey']);
+    return subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: unhex(salt), iterations: rounds }, source, { name: 'AES-GCM', length: 256 }, false, [use]);
   }
-  const matches = async (secret, kept) => (await seal(secret, kept.salt)).hash === kept.hash;
+  // Locks a copy of the records' key with a password. Opening the copy is also how a password is checked.
+  async function wrap(secret, key) {
+    const salt = hex(random(16)), iv = random(12);
+    const box = await globalThis.crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await derive(secret, salt, ROUNDS, 'encrypt'), key);
+    return { salt, rounds: ROUNDS, iv: hex(iv), box: hex(box) };
+  }
+  async function unwrap(secret, kept) {
+    const lock = await derive(secret, kept.salt, kept.rounds, 'decrypt');
+    try { return new Uint8Array(await globalThis.crypto.subtle.decrypt({ name: 'AES-GCM', iv: unhex(kept.iv) }, lock, unhex(kept.box))); } catch { return null; }
+  }
+  // Accounts made before records were encrypted kept a hash of the password.
+  async function oldMatch(secret, kept) {
+    const { subtle } = globalThis.crypto;
+    const source = await subtle.importKey('raw', encode(secret), 'PBKDF2', false, ['deriveBits']);
+    return hex(await subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: unhex(kept.salt), iterations: OLD_ROUNDS }, source, 256)) === kept.hash;
+  }
+
+  let recordKey = null;
+  const cipher = (key, use) => globalThis.crypto.subtle.importKey('raw', key, 'AES-GCM', false, [use]);
+  const isSealed = value => value?.sealed === 1 && value.data instanceof ArrayBuffer;
+  async function sealValue(value) {
+    if (!recordKey) throw new Error('Sign in to open your records.');
+    const iv = random(12), data = await globalThis.crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await cipher(recordKey, 'encrypt'), encode(JSON.stringify(value)));
+    return { sealed: 1, iv, data };
+  }
+  async function openValue(value) {
+    if (!recordKey) throw new Error('Sign in to open your records.');
+    try { return JSON.parse(new TextDecoder().decode(await globalThis.crypto.subtle.decrypt({ name: 'AES-GCM', iv: value.iv }, await cipher(recordKey, 'decrypt'), value.data))); }
+    catch { throw new Error('These records are locked with a different key, or the saved copy is damaged. Restore a backup.'); }
+  }
+  const vault = Object.freeze({ needed: () => Boolean(store.account()), isSealed, seal: sealValue, open: openValue });
+
+  // The same browser database as memory.js.
+  let database;
+  function openDatabase() {
+    database ??= new Promise((resolve, reject) => {
+      const request = globalThis.indexedDB.open('relay-business-v1', 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('workspaces');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => { database = null; reject(request.error); };
+      request.onblocked = () => { database = null; reject(new Error('Close other Clarion windows, then try again.')); };
+    });
+    return database;
+  }
+  async function shelf(mode, work) {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('workspaces', mode), request = work(tx.objectStore('workspaces'));
+      tx.oncomplete = () => resolve(request?.result);
+      tx.onabort = tx.onerror = () => reject(tx.error ?? new Error('This browser could not save the locked records.'));
+    });
+  }
+  const shelfGet = key => shelf('readonly', kept => kept.get(key));
+  const shelfPut = (key, value) => shelf('readwrite', kept => kept.put(value, key));
+  // Checks that the encrypted copy opens to the same thing before it takes the place of the readable one.
+  async function sealed(value) {
+    const box = await sealValue(value);
+    if (JSON.stringify(await openValue(box)) !== JSON.stringify(value)) throw new Error('The encrypted copy did not match, so nothing was changed.');
+    return box;
+  }
+
+  // Encrypts anything still readable, then opens the private settings for this window. Safe to run again.
+  async function prepare() {
+    for (;;) {
+      const work = await shelfGet('work');
+      if (!work || isSealed(work)) break;
+      const box = await sealed(work);
+      const done = await shelf('readwrite', kept => {
+        const now = kept.get('work');
+        now.onsuccess = () => { if (!isSealed(now.result) && now.result?.version === work.version) kept.put(box, 'work'); };
+        return now;
+      });
+      if (isSealed(done) || done?.version === work.version) break;
+    }
+    for (const name of PRIVATE) {
+      const plain = box('localStorage').getItem(name);
+      if (plain !== null) { await shelfPut(`private:${name}`, await sealed(plain)); forget('localStorage', name); }
+      const kept = await shelfGet(`private:${name}`);
+      if (kept) box('sessionStorage').setItem(OPEN + name, await openValue(kept)); else forget('sessionStorage', OPEN + name);
+    }
+    write('sessionStorage', READY, opened()?.at ?? 0);
+  }
+  const closeSettings = () => { for (const name of PRIVATE) forget('sessionStorage', OPEN + name); forget('sessionStorage', READY); };
+
+  // Where the other pages keep private settings. Without an account they stay in the browser's plain storage, as before.
+  let saving = Promise.resolve();
+  const settings = Object.freeze({
+    get(name) {
+      if (!store.account()) return box('localStorage')?.getItem(name) ?? null;
+      return recordKey ? box('sessionStorage')?.getItem(OPEN + name) ?? null : null;
+    },
+    set(name, value) {
+      if (!store.account()) { box('localStorage').setItem(name, value); return; }
+      if (!recordKey) throw new Error('Sign in to save this.');
+      if (!idle) box('sessionStorage').setItem(OPEN + name, value);
+      saving = saving.catch(() => {}).then(async () => shelfPut(`private:${name}`, await sealValue(value)));
+      saving.catch(() => {});
+    },
+    settled: () => saving
+  });
 
   const tidyEmail = email => String(email ?? '').trim().toLowerCase();
   const tidyName = name => String(name ?? '').trim().replace(/\s+/gu, ' ').slice(0, 80);
-  function checkPassword(password) {
-    if (String(password ?? '').length < SHORTEST) throw new Error(`Use at least ${SHORTEST} characters, or let Clarion make a password.`);
-    if (password.length > 200) throw new Error('Use a password of 200 characters or fewer.');
+  function checkPassword(password, person = {}) {
+    const text = String(password ?? ''), low = text.toLowerCase();
+    if (text.length < SHORTEST) throw new Error(`Use at least ${SHORTEST} characters, or let Clarion make a password.`);
+    if (text.length > 200) throw new Error('Use a password of 200 characters or fewer.');
+    const known = [tidyEmail(person.email).split('@')[0], ...tidyName(person.name).toLowerCase().split(' ')].filter(word => word.length >= 4);
+    if (new Set(low).size < 5 || /^(password|passw0rd|clarion|qwerty|asdfgh|abc123|abcdef|letmein|welcome|admin|iloveyou|0?12345|98765)[a-z0-9]{0,6}[^a-z]{0,6}$/.test(low) || /^\d+$/.test(low)
+      || known.some(word => low.includes(word) && low.replace(word, '').length < 6)) throw new Error('This password is easy to guess. Use a few unrelated words, or let Clarion make one.');
   }
 
   // What each role may do. The checks in business.js use this list too, so hiding a button is never the only guard.
@@ -68,7 +179,8 @@
       return null;
     },
     skipped: () => read('localStorage', KEY)?.skipped === true,
-    save: account => write('localStorage', KEY, account),
+    // A copy goes beside the records, so clearing one kind of storage cannot leave records that nobody can unlock.
+    save(account) { write('localStorage', KEY, account); shelfPut('account', account).catch(() => {}); },
     skip: () => write('localStorage', KEY, { skipped: true })
   };
   const byEmail = (account, email) => account.people.find(person => person.email === tidyEmail(email));
@@ -79,15 +191,18 @@
     store.save({ ...account, people });
     return people.find(person => person.id === id);
   }
+  const opened = () => read('sessionStorage', SESSION) ?? read('localStorage', SESSION);
   function session() {
-    const found = read('sessionStorage', SESSION) ?? read('localStorage', SESSION);
-    const person = found && store.account()?.people.find(item => item.id === found.id);
-    return person && !person.first && found.at >= (person.signedOutAt ?? 0) ? person : null;
+    const found = opened();
+    const person = found?.key && store.account()?.people.find(item => item.id === found.id);
+    return person?.password?.box && !person.first && found.at >= (person.signedOutAt ?? 0) ? person : null;
   }
-  function begin(person, keep) {
+  async function begin(person, keep, key) {
     forget('localStorage', SESSION);
     forget('sessionStorage', SESSION);
-    write(keep ? 'localStorage' : 'sessionStorage', SESSION, { id: person.id, at: Date.now() });
+    recordKey = key;
+    write(keep ? 'localStorage' : 'sessionStorage', SESSION, { id: person.id, at: Date.now(), key: hex(key) });
+    await prepare();
   }
   function details(name, email, account, id) {
     const entry = { name: tidyName(name), email: tidyEmail(email) };
@@ -106,72 +221,92 @@
     const taken = () => { if (store.account()) throw new Error('This computer already has an account. Sign in instead.'); };
     taken();
     const entry = details(name, email);
-    checkPassword(password);
-    const code = makeCode();
-    const owner = { id: globalThis.crypto.randomUUID(), ...entry, role: 'Owner', password: await seal(password), recovery: await seal(tidyCode(code)), createdAt: Date.now(), ...fresh };
+    checkPassword(password, entry);
+    if (isSealed(await shelfGet('work'))) throw new Error('The records here are locked by an account that is missing from this browser. Restore a backup in a new browser profile.');
+    const code = makeCode(), key = random(32);
+    const owner = { id: globalThis.crypto.randomUUID(), ...entry, role: 'Owner', password: await wrap(password, key), recovery: await wrap(tidyCode(code), key), createdAt: Date.now(), ...fresh };
     taken();
     store.save({ business: tidyName(business), people: [owner] });
-    begin(owner, keep);
+    await begin(owner, keep, key);
     return code;
   }
 
   // Five wrong tries mean a 30 second wait. The count is saved, so reloading the page does not clear it.
-  async function guarded(email, test, wrong) {
+  async function guarded(email, secret, part, wrong) {
     const account = store.account();
     if (!account) throw new Error('This computer has no account yet. Create one first.');
-    const person = byEmail(account, email);
-    if (!person) { await seal('no such person'); throw new Error(wrong); }
-    if (person.waitUntil > Date.now()) throw new Error('Too many wrong tries. Wait 30 seconds and try again.');
-    if (!await test(person)) {
+    const person = byEmail(account, email), kept = person?.[part];
+    if (person && person.waitUntil > Date.now()) throw new Error('Too many wrong tries. Wait 30 seconds and try again.');
+    if (person && !person.password) throw new Error('Ask the owner for a new first password.');
+    // An unknown email takes as long as a wrong password.
+    if (!kept) { await derive('no such person', '00'.repeat(16), ROUNDS, 'decrypt'); throw new Error(wrong); }
+    const old = Boolean(kept.hash), key = old ? null : await unwrap(secret, kept);
+    if (!(old ? await oldMatch(secret, kept) : key)) {
       const missed = (byEmail(store.account(), email)?.missed ?? 0) + 1;
       change(person.id, { missed: missed >= 5 ? 0 : missed, waitUntil: missed >= 5 ? Date.now() + 30000 : 0 });
       throw new Error(wrong);
     }
-    return change(person.id, { missed: 0, waitUntil: 0 });
+    return { person: change(person.id, { missed: 0, waitUntil: 0 }), key, old };
+  }
+  // Moves an account made before records were encrypted. Only the owner can start it. Other people then need a new first password,
+  // because their old one was never able to lock the key.
+  async function upgrade(person, password, keep) {
+    if (person.role !== 'Owner') throw new Error('Clarion now encrypts the records. The owner has to sign in once, then give you a new first password.');
+    const code = makeCode(), key = random(32), [mine, recovery] = [await wrap(password, key), await wrap(tidyCode(code), key)];
+    const account = store.account();
+    store.save({ ...account, people: account.people.map(item => item.id === person.id ? { ...item, password: mine, recovery } : { ...item, password: null, first: true }) });
+    await begin(person, keep, key);
+    return code;
   }
   // Someone signing in with a first password from the owner has to choose their own before anything opens.
   async function signIn({ email, password, keep }) {
-    const person = await guarded(email, kept => matches(String(password ?? ''), kept.password), 'The email or password is wrong.');
+    const { person, key, old } = await guarded(email, String(password ?? ''), 'password', 'The email or password is wrong.');
+    if (old) return upgrade(person, password, keep);
     if (person.first) return 'first';
-    begin(person, keep);
+    // An older lock is replaced with a stronger one when the number of rounds goes up.
+    if (person.password.rounds < ROUNDS) change(person.id, { password: await wrap(password, key) });
+    await begin(person, keep, key);
     return '';
   }
   async function choose({ email, current, password, keep }) {
-    checkPassword(password);
+    const account = store.account();
+    checkPassword(password, account && byEmail(account, email));
     if (password === current) throw new Error('Choose a password that is different from the first one.');
-    const person = await guarded(email, kept => matches(String(current ?? ''), kept.password), 'The first password is wrong. Sign in again.');
-    begin(change(person.id, { password: await seal(password), first: false }), keep);
+    const { person, key } = await guarded(email, String(current ?? ''), 'password', 'The first password is wrong. Sign in again.');
+    await begin(change(person.id, { password: await wrap(password, key), first: false }), keep, key);
   }
   async function recover({ email, code, password, keep }) {
-    checkPassword(password);
-    const person = await guarded(email, kept => kept.recovery ? matches(tidyCode(code), kept.recovery) : false, 'The email or recovery code is wrong.');
+    const account = store.account();
+    checkPassword(password, account && byEmail(account, email));
+    const { person, key, old } = await guarded(email, tidyCode(code), 'recovery', 'The email or recovery code is wrong.');
+    if (old) return upgrade(person, password, keep);
     const next = makeCode();
-    begin(change(person.id, { password: await seal(password), recovery: await seal(tidyCode(next)), signedOutAt: Date.now() }), keep);
+    await begin(change(person.id, { password: await wrap(password, key), recovery: await wrap(tidyCode(next), key), signedOutAt: Date.now() }), keep, key);
     return next;
   }
   // Changes to a person's own login need their current password, so an unlocked screen is not enough.
   async function confirmed(current) {
     const me = session();
     if (!me) throw new Error('Sign in again to do this.');
-    return guarded(me.email, kept => matches(String(current ?? ''), kept.password), 'Your current password is wrong.');
+    return guarded(me.email, String(current ?? ''), 'password', 'Your current password is wrong.');
   }
   async function updateDetails({ name, email, current }) {
     owner();
-    const { id } = await confirmed(current);
+    const { person: { id } } = await confirmed(current);
     change(id, details(name, email, store.account(), id));
   }
   async function changePassword({ current, password }) {
-    checkPassword(password);
+    checkPassword(password, session() ?? {});
     if (password === current) throw new Error('Choose a password that is different from your current one.');
     const keep = Boolean(read('localStorage', SESSION));
-    const { id } = await confirmed(current);
-    begin(change(id, { password: await seal(password), signedOutAt: Date.now() }), keep);
+    const { person: { id }, key } = await confirmed(current);
+    await begin(change(id, { password: await wrap(password, key), signedOutAt: Date.now() }), keep, key);
   }
   async function renewCode({ current }) {
     owner();
-    const { id } = await confirmed(current);
+    const { person: { id }, key } = await confirmed(current);
     const code = makeCode();
-    change(id, { recovery: await seal(tidyCode(code)) });
+    change(id, { recovery: await wrap(tidyCode(code), key) });
     return code;
   }
   function signOut() {
@@ -179,6 +314,16 @@
     if (person) change(person.id, { signedOutAt: Date.now() + 1 });
     forget('sessionStorage', SESSION);
     forget('localStorage', SESSION);
+    closeSettings();
+    recordKey = null;
+  }
+  // How long an unused window stays open. A person who chose to stay signed in is not locked out.
+  let idle = '';
+  const lockAfter = () => store.account()?.lockAfter ?? 15;
+  function setLockAfter(minutes) {
+    owner();
+    if (![0, 5, 15, 30, 60].includes(Number(minutes))) throw new Error('Choose a time from the list.');
+    store.save({ ...store.account(), lockAfter: Number(minutes) });
   }
 
   /* ---------- people ---------- */
@@ -194,23 +339,23 @@
   async function addPerson({ name, email, role }) {
     owner(); staffRole(role);
     details(name, email, store.account());
-    const password = makePassword(12), sealed = await seal(password);
+    const password = makePassword(12), locked = await wrap(password, recordKey);
     owner();
     const account = store.account(), entry = details(name, email, account);
     if (account.people.length >= LIMIT) throw new Error(`Clarion holds up to ${LIMIT} people.`);
-    store.save({ ...account, people: [...account.people, { id: globalThis.crypto.randomUUID(), ...entry, role, password: sealed, first: true, createdAt: Date.now(), ...fresh }] });
+    store.save({ ...account, people: [...account.people, { id: globalThis.crypto.randomUUID(), ...entry, role, password: locked, first: true, createdAt: Date.now(), ...fresh }] });
     return { ...entry, password };
   }
   async function resetPerson(id) {
     const { name, email } = other(id);
-    const password = makePassword(12), sealed = await seal(password);
+    const password = makePassword(12), locked = await wrap(password, recordKey);
     other(id);
-    change(id, { password: sealed, first: true, ...fresh, signedOutAt: Date.now() + 1 });
+    change(id, { password: locked, first: true, ...fresh, signedOutAt: Date.now() + 1 });
     return { name, email, password };
   }
   function setRole(id, role) { other(id); change(id, { role: staffRole(role) }); }
   function removePerson(id) { other(id); const account = store.account(); store.save({ ...account, people: account.people.filter(person => person.id !== id) }); }
-  const people = () => (store.account()?.people ?? []).map(({ id, name, email, role, first }) => ({ id, name, email, role, first: Boolean(first) }));
+  const people = () => (store.account()?.people ?? []).map(({ id, name, email, role, first, password }) => ({ id, name, email, role, first: Boolean(first), waiting: !password?.box }));
 
   // Empty when allowed, otherwise the reason. Without an account everyone can do everything, as before.
   function refusal(action) {
@@ -223,18 +368,20 @@
   }
   const who = () => session()?.name ?? '';
 
-  const pub = { create, signIn, choose, recover, signOut, session: () => { const found = session(); return found && { id: found.id, name: found.name, email: found.email, role: found.role }; }, makePassword, skipped: store.skipped, exists: () => Boolean(store.account()), business: () => store.account()?.business ?? '', addPerson, resetPerson, setRole, removePerson, updateDetails, changePassword, renewCode, people, refusal, who, APPROVE, OWNER };
+  const pub = { create, signIn, choose, recover, signOut, session: () => { const found = session(); return found && { id: found.id, name: found.name, email: found.email, role: found.role }; }, makePassword, skipped: store.skipped, exists: () => Boolean(store.account()), business: () => store.account()?.business ?? '', addPerson, resetPerson, setRole, removePerson, updateDetails, changePassword, renewCode, people, refusal, who, vault, settings, lockAfter, setLockAfter, APPROVE, OWNER };
   if (!page) { globalThis.ClarionAccount = Object.freeze(pub); return; }
 
   /* ---------- the page ---------- */
-  const locked = () => !session() && !(store.skipped() && !store.account());
+  const ready = () => read('sessionStorage', READY) === opened()?.at;
+  const locked = () => store.account() ? !session() || !ready() : !store.skipped();
+  if (session()) recordKey = unhex(opened().key);
   if (locked()) page.dataset.account = 'locked';
 
   const field = (id, label, type, complete, extra = '') => `<label class="account-field" for="account-${id}"><span>${label}</span><input id="account-${id}" name="${id}" type="${type}" autocomplete="${complete}" maxlength="254" ${extra}></label>`;
   const secret = (label, complete, making) => `<div class="account-field"><div class="account-label"><label for="account-password">${label}</label>${making ? '<button type="button" class="account-link" data-account="make">Make one for me</button>' : '<button type="button" class="account-link" data-account="recover">Forgot password?</button>'}</div>
     <div class="account-secret"><input id="account-password" name="password" type="password" autocomplete="${complete}" maxlength="200" spellcheck="false" autocapitalize="none" required${making ? ' aria-describedby="account-hint"' : ''}><button type="button" data-account="show" aria-pressed="false" aria-label="Show password">Show</button></div>
     ${making ? `<p class="account-hint" id="account-hint">At least ${SHORTEST} characters.</p>` : ''}</div>`;
-  const keep = '<label class="account-keep"><input type="checkbox" name="keep"><span>Keep me signed in on this computer</span></label>';
+  const keep = '<label class="account-keep"><input type="checkbox" name="keep"><span>Keep me signed in on this computer <i>only if nobody else uses it</i></span></label>';
   const views = {
     create: { title: 'Create your account', intro: 'You are the owner. You can add your staff once you are in.', button: 'Create account', busy: 'Creating account',
       body: () => `<div class="account-pair">${field('name', 'Your name', 'text', 'name', 'required')}${field('business', 'Business name <i>optional</i>', 'text', 'organization')}</div>${field('email', 'Email', 'email', 'username', 'required inputmode="email" autocapitalize="none" spellcheck="false"')}${secret('Password', 'new-password', true)}${keep}`,
@@ -267,7 +414,7 @@
   }
   function drawCode(code) {
     codeShown = code;
-    at('.account-card').innerHTML = `<h1 id="account-title" tabindex="-1">Save your recovery code</h1><p class="account-intro">If you forget your password, this code is the only way to set a new one. Clarion cannot email it to you, and it is shown only once.</p><output class="account-code account-mono"></output><div class="account-actions"><button type="button" class="button button-outline" data-account="copy-code">Copy code</button></div><p class="account-message" role="alert"></p><label class="account-keep"><input type="checkbox" id="account-saved"><span>I have saved this code somewhere safe</span></label><button type="button" class="button button-dark account-submit" data-account="enter" disabled>Open Clarion</button>`;
+    at('.account-card').innerHTML = `<h1 id="account-title" tabindex="-1">Save your recovery code</h1><p class="account-intro">Your records are now encrypted. If you forget your password, this code is the only way back in. Without both, nobody can open the records, including us. It is shown only once.</p><output class="account-code account-mono"></output><div class="account-actions"><button type="button" class="button button-outline" data-account="copy-code">Copy code</button></div><p class="account-message" role="alert"></p><label class="account-keep"><input type="checkbox" id="account-saved"><span>I have saved this code somewhere safe</span></label><button type="button" class="button button-dark account-submit" data-account="enter" disabled>Open Clarion</button>`;
     at('.account-code').textContent = code;
     at('#account-title').focus();
   }
@@ -287,7 +434,7 @@
       if (chosen === 'first') values.current = firstPassword;
       const next = await { create, signin: signIn, recover, first: choose }[chosen](values);
       if (next === 'first') { firstPassword = values.password; draw('first'); }
-      else if (next) drawCode(next); else open();
+      else if (next) drawCode(next); else enter();
     } catch (error) {
       button.disabled = false;
       button.textContent = views[chosen].button;
@@ -312,17 +459,23 @@
     } else if (action === 'copy') copy(password.value, button);
     else if (action === 'copy-code') copy(codeShown, button);
     else if (action === 'recover' || action === 'signin') draw(action);
-    else if (action === 'enter') open();
+    else if (action === 'enter') enter();
     else if (action === 'skip') try { store.skip(); open(); } catch (error) { say(error.message); }
   }
 
-  function open() {
+  // The other pages start again after a sign-in, so they read the opened records. After an automatic lock the same person carries on
+  // where they were, with anything they had typed.
+  function enter() {
+    if (idle && session()?.id === idle) { idle = ''; last = Date.now(); open(false); } else location.reload();
+  }
+  function open(fresh = true) {
     codeShown = firstPassword = '';
     screen.remove();
     screen = null;
     delete page.dataset.account;
     document.querySelector('.layout').inert = false;
     showWho();
+    if (!fresh) return;
     redraw();
     document.getElementById('main')?.focus({ preventScroll: true });
   }
@@ -337,9 +490,14 @@
     screen.addEventListener('click', click);
     document.body.prepend(screen);
     draw(store.account() ? 'signin' : 'create');
+    // If only the account was cleared from this browser, the copy beside the records brings it back.
+    if (!store.account()) Promise.all([shelfGet('work'), shelfGet('account')]).then(([work, kept]) => {
+      if (isSealed(work) && kept?.people?.length && !store.account()) { write('localStorage', KEY, kept); location.reload(); }
+    }).catch(() => {});
   }
 
-  function leave() { signOut(); location.reload(); }
+  // Lets a setting that is still being encrypted finish first.
+  async function leave() { await saving.catch(() => {}); signOut(); location.reload(); }
   // The name and the sign-out button, above Settings at the foot of the menu.
   function showWho() {
     document.querySelector('.account-who')?.remove();
@@ -349,12 +507,40 @@
     row.querySelector('strong').textContent = account ? account.name : 'No account';
     row.querySelector('small').textContent = account ? account.role : 'Anyone here can open this';
     row.querySelector('button').addEventListener('click', () => {
-      if (account) leave(); else { row.remove(); lock(); }
+      if (account) void leave(); else { row.remove(); lock(); }
     });
     document.querySelector('.sidebar-foot').before(row);
   }
 
-  document.addEventListener('DOMContentLoaded', () => { if (locked()) lock(); else showWho(); });
+  document.addEventListener('DOMContentLoaded', () => {
+    if (!locked()) { showWho(); return; }
+    // A new window of someone who stays signed in: open their settings first, then start.
+    if (session()) prepare().then(() => { if (ready()) location.reload(); else lock(); }, error => { signOut(); lock(); say(error.message); });
+    else lock();
+  });
+  let last = Date.now();
+  const active = () => Math.max(last, Number(read('localStorage', ACTIVE)) || 0);
+  function checkIdle() {
+    const minutes = lockAfter();
+    if (!minutes || idle || screen || !read('sessionStorage', SESSION) || !session() || Date.now() - active() < minutes * 60000) return;
+    idle = session().id;
+    forget('sessionStorage', SESSION);
+    closeSettings();
+    document.querySelectorAll('dialog[open]').forEach(item => item.close());
+    lock();
+    at('[name=email]').value = store.account().people.find(person => person.id === idle)?.email ?? '';
+    at('[name=password]').focus();
+    say('Clarion locked itself because nobody was using it.');
+  }
+  // The wait is checked before a movement counts, so waking a sleeping computer does not unlock it.
+  function touched() {
+    checkIdle();
+    if (screen || Date.now() - last < 5000) return;
+    last = Date.now();
+    if (session()) try { write('localStorage', ACTIVE, last); } catch { /* This window still keeps its own time. */ }
+  }
+  for (const kind of ['pointerdown', 'pointermove', 'keydown', 'wheel']) addEventListener(kind, touched, { capture: true, passive: true });
+  setInterval(checkIdle, 15000);
   // The app's own shortcuts, such as Ctrl+K for search, must not open anything over the login page.
   addEventListener('keydown', event => { if (page.dataset.account === 'locked' && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); event.stopImmediatePropagation(); } }, true);
   // Signing out, or a change by the owner, reaches the other windows too.
@@ -371,7 +557,7 @@
     const me = session(), list = people(), head = '<div class="business-head"><div><h1>People and roles</h1><p>Each person signs in with their own email, so you can see who did what.</p></div></div>';
     if (!me) return `<div class="business-view people-page">${head}<section class="panel business-panel"><div class="business-body"><p>Create the owner account first. Then you can add your staff here.</p><button type="button" class="button button-dark" data-people="create">Create owner account</button></div></section></div>`;
     const boss = me.role === 'Owner';
-    const row = person => `<li class="people-row"><div class="people-name"><strong>${esc(person.name)}${person.id === me.id ? ' (you)' : ''}</strong><small>${esc(person.email)}${person.first ? ' · Has not signed in yet' : ''}</small></div>
+    const row = person => `<li class="people-row"><div class="people-name"><strong>${esc(person.name)}${person.id === me.id ? ' (you)' : ''}</strong><small>${esc(person.email)}${person.first ? person.waiting && person.role !== 'Owner' ? ' · Needs a new password from you' : ' · Has not signed in yet' : ''}</small></div>
       ${boss && person.role !== 'Owner' ? `<label><span class="sr-only">Role for ${esc(person.name)}</span><select data-people="role" data-id="${esc(person.id)}">${['Manager', 'Staff'].map(role => `<option${role === person.role ? ' selected' : ''}>${role}</option>`).join('')}</select></label>
       <button type="button" class="button button-outline button-small" data-people="reset" data-id="${esc(person.id)}" aria-label="New password for ${esc(person.name)}">New password</button><button type="button" class="button button-outline button-small" data-people="remove" data-id="${esc(person.id)}" aria-label="Remove ${esc(person.name)}">Remove</button>` : `<span class="badge">${esc(person.role)}</span>`}
       ${team.removing === person.id ? `<div class="people-confirm"><p>Remove ${esc(person.name)}? They will not be able to sign in. Their past approvals stay in the records.</p><button type="button" class="button button-dark button-small" data-people="remove-yes" data-id="${esc(person.id)}">Remove</button> <button type="button" class="button button-outline button-small" data-people="remove-no">Keep</button></div>` : ''}</li>`;
@@ -398,6 +584,7 @@
       ${panel('Password', form('password', `${current('mine-password')}<label>New password<input name="password" type="password" maxlength="200" autocomplete="new-password" spellcheck="false" required></label>`, 'Change password') + `<p class="muted-copy">At least ${SHORTEST} characters. <button type="button" class="account-link" data-people="make">Make one for me</button></p>`)}
       ${boss ? panel('Recovery code', mine.code ? `<p>Save this new code. The old one no longer works, and this is shown only now.</p><output class="account-code account-mono">${esc(mine.code)}</output><div class="account-actions"><button type="button" class="button button-dark button-small" data-people="copy-code">Copy code</button> <button type="button" class="button button-outline button-small" data-people="code-done">I have saved it</button></div>`
         : `<p class="muted-copy">The code sets a new password if you forget yours. Make a new one if you lost it or someone else saw it.</p>${form('code', current('mine-code'), 'Make a new code')}`) : ''}
+      ${boss ? panel('Automatic lock', `<label class="mine-lock">Lock Clarion when nobody uses it for<select data-people="lock-after">${[[5, '5 minutes'], [15, '15 minutes'], [30, '30 minutes'], [60, '1 hour'], [0, 'Never']].map(([value, label]) => `<option value="${value}"${value === lockAfter() ? ' selected' : ''}>${label}</option>`).join('')}</select></label><p class="muted-copy">This applies to everyone, except in a browser where someone chose to stay signed in.</p>`) : ''}
       ${panel('Sign out', '<p class="muted-copy">The next person has to sign in with their own login.</p><button type="button" class="button button-outline" data-people="sign-out">Sign out</button>')}</div>`;
   }
   document.addEventListener('submit', event => {
@@ -430,7 +617,7 @@
     if (!button) return;
     const { people: action, id } = button.dataset;
     if (action === 'create') lock();
-    else if (action === 'sign-out') leave();
+    else if (action === 'sign-out') void leave();
     else if (action === 'make') { const box = document.querySelector('[data-mine=password] [name=password]'); box.type = 'text'; box.value = makePassword(); button.textContent = 'Make another'; }
     else if (action === 'code-done') { mine.code = ''; redraw(); }
     else if (action === 'copy-code') navigator.clipboard.writeText(mine.code).then(() => { button.textContent = 'Copied'; }, () => { button.textContent = 'Select the code and copy it yourself'; });
@@ -442,6 +629,7 @@
     else if (action === 'copy') navigator.clipboard.writeText(`Clarion sign-in\nEmail: ${team.given.email}\nFirst password: ${team.given.password}`).then(() => { button.textContent = 'Copied'; }, () => { team.error = 'Copying is blocked here. Select the text and copy it yourself.'; redraw(); });
   });
   document.addEventListener('change', event => {
+    if (event.target.dataset?.people === 'lock-after') { try { setLockAfter(event.target.value); mine.notice = 'Automatic lock saved.'; } catch (error) { mine.notice = error.message; } redraw(); }
     if (event.target.dataset?.people === 'role') void teamDo(() => setRole(event.target.dataset.id, event.target.value), 'Role changed.');
   });
   document.addEventListener('submit', event => {

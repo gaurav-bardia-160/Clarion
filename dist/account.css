@@ -90,3 +90,5 @@
 }
 @media (max-width: 26rem) { .account-pair { grid-template-columns: 1fr; } }
 @media print { .account, .account-who { display: none; } }
+.account-keep i { color: var(--graphite); font-style: normal; }
+.mine-lock { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; font-size: .9375rem; }
