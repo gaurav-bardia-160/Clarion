@@ -264,6 +264,7 @@
     const mismatch = globalThis.RelayActions.build(file).find(row => row.issue.kind === 'receipt-billing-gap');
     file = globalThis.RelayActions.save(file, mismatch.id, { assignee: 'Mira Shah', due: today, status: 'To do',
       note: 'Verify the last two units with receiving.', revision: 0, evidence: mismatch.evidence });
+    file = globalThis.ClarionRecap?.sample(file) ?? file;
     return globalThis.RelayHandover.save(file, { title: 'Closure delivery follow-up', author: 'Sample buyer', recipient: 'Mira Shah',
       notes: 'Check the final two accepted closures before approving the invoice.', issueIds: [mismatch.id] }, { id: 'sample-closure-handover' });
   }

@@ -163,10 +163,13 @@
   // What each role may do. The checks in business.js use this list too, so hiding a button is never the only guard.
   const ROLES = {
     Owner: 'Everything, including people, deleting and restoring',
-    Manager: 'Add and check bills, approve them, set approval rules',
-    Staff: 'Add and check bills, but not approve them'
+    Manager: 'Add and check bills, approve them, set approval rules, record events for the day recap',
+    Staff: 'Add and check bills, but not approve them. Read the day recap'
   };
   const APPROVE = ['approve-quote', 'verify-invoice', 'manager-review', 'draft-invoice-policy', 'publish-invoice-policy', 'approve-spec'];
+  const RECORD = ['recap-event'];
+  // Forms that carry the signed-in person's name.
+  const NAMED = [...APPROVE, ...RECORD, 'decision'];
   const OWNER = ['approver-save', 'archive-preview', 'archive-confirm', 'delete-record', 'delete-confirm', 'backup-save', 'backup-sealed', 'backup-unlock', 'backup-restore', 'auto-backup-pick', 'auto-backup-resume', 'auto-backup-off'];
   const LIMIT = 50;
 
@@ -364,11 +367,12 @@
     if (role === 'Owner') return '';
     if (OWNER.includes(action)) return 'Only the owner can do this.';
     if (APPROVE.includes(action) && role !== 'Manager') return 'Only the owner or a manager can approve this.';
+    if (RECORD.includes(action) && role !== 'Manager') return 'Only the owner or a manager can record events.';
     return role ? '' : 'Sign in again to do this.';
   }
   const who = () => session()?.name ?? '';
 
-  const pub = { create, signIn, choose, recover, signOut, session: () => { const found = session(); return found && { id: found.id, name: found.name, email: found.email, role: found.role }; }, makePassword, skipped: store.skipped, exists: () => Boolean(store.account()), business: () => store.account()?.business ?? '', addPerson, resetPerson, setRole, removePerson, updateDetails, changePassword, renewCode, people, refusal, who, vault, settings, lockAfter, setLockAfter, APPROVE, OWNER };
+  const pub = { create, signIn, choose, recover, signOut, session: () => { const found = session(); return found && { id: found.id, name: found.name, email: found.email, role: found.role }; }, makePassword, skipped: store.skipped, exists: () => Boolean(store.account()), business: () => store.account()?.business ?? '', addPerson, resetPerson, setRole, removePerson, updateDetails, changePassword, renewCode, people, refusal, who, vault, settings, lockAfter, setLockAfter, APPROVE, NAMED, OWNER };
   if (!page) { globalThis.ClarionAccount = Object.freeze(pub); return; }
 
   /* ---------- the page ---------- */
@@ -661,7 +665,7 @@
     for (const form of root.querySelectorAll('form[data-business-form]')) {
       const reason = refusal(form.dataset.businessForm);
       if (reason) { form.outerHTML = `<p class="muted-copy role-note">${reason}</p>`; continue; }
-      const box = [...APPROVE, 'decision'].includes(form.dataset.businessForm) && form.elements.author;
+      const box = NAMED.includes(form.dataset.businessForm) && form.elements.author;
       if (box) { box.value = me.name; box.readOnly = true; }
     }
     for (const button of root.querySelectorAll('button[data-business]')) if (refusal(button.dataset.business)) button.remove();

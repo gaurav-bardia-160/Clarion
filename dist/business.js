@@ -7,6 +7,7 @@
   const sourcing = globalThis.RelaySourcing;
   const handover = globalThis.RelayHandover;
   const shiftBoard = globalThis.RelayShiftBoard;
+  const recap = globalThis.ClarionRecap;
   const guides = globalThis.RelayProblemGuides;
   const firewall = globalThis.RelayFirewall;
   const verification = globalThis.RelayVerification;
@@ -14,7 +15,7 @@
   const backup = globalThis.ClarionBackup;
   const approvers = globalThis.ClarionApprovers;
   const account = globalThis.ClarionAccount;
-  const views = { 'my-work': 'My work', desk: 'Order desk', impact: 'Business impact', actions: 'Action queue', handover: 'Shift handover', guides: 'Problem guides',
+  const views = { 'my-work': 'My work', desk: 'Order desk', impact: 'Business impact', actions: 'Action queue', recap: 'Day recap', handover: 'Shift handover', guides: 'Problem guides',
     intake: 'Universal import', records: 'Business records', planning: 'Scenario planning', verification: 'Invoice verification',
     commitments: 'Commitments', suppliers: 'Supplier evidence', preferences: 'Preferences', privacy: 'Privacy and backup', ...(globalThis.ClarionGrowth?.VIEWS ?? {}) };
   const state = { mode: 'work', data: null, sample: null, staged: [], error: '', busy: false, notice: '', selected: '', typeFilter: '', query: '', issueFilter: 'Open', actionFilter: 'Active' };
@@ -73,7 +74,7 @@
     try { state.storage = await navigator.storage.persisted() || await navigator.storage.persist(); } catch { state.storage = false; }
   }
 
-  async function commit(transform, success) {
+  async function commit(transform, success, { quiet = false } = {}) {
     if (state.busy) return;
     const mode = state.mode;
     const origin = document.querySelector('.business-view');
@@ -108,7 +109,7 @@
     } finally {
       state.busy = false;
       origin?.setAttribute('aria-busy', 'false');
-      if (!keepDraft) refresh();
+      if (!keepDraft && !quiet) refresh();
     }
   }
 
@@ -568,7 +569,7 @@
     const file = data();
     const content = ({ 'my-work': () => globalThis.RelayMyWork.render(file, ui, state), desk: deskPage, impact: impactPage, actions: actionPage, intake: intakePage, records: recordsPage,
       planning: current => planningPage(current) + (globalThis.ClarionGrowth?.section('prices', current, growthContext()) ?? ''),
-      handover: () => shiftBoard.render(file, ui, state), guides: () => guides.render(file, ui, state),
+      recap: () => recap.render(file, ui, state), handover: () => shiftBoard.render(file, ui, state), guides: () => guides.render(file, ui, state),
       verification: () => verification.render(file, ui, state), commitments: () => commitments.render(file, ui, state),
       preferences: preferencesPage, privacy: privacyPage,
       suppliers: () => globalThis.RelaySuppliers.render(file, { ...ui, headline: (title, desc) => ui.headline(title, desc) + (globalThis.ClarionGrowth?.section('scorecard', file, growthContext()) ?? '') }, state) }[view] ?? (current => globalThis.ClarionGrowth.render(view, current, growthContext())))(file);
@@ -600,7 +601,7 @@
     };
     return `${globalThis.ClarionGrowth?.overview(file, growthContext()) ?? ''}<section class="panel attention-panel" aria-labelledby="attention-title"><div class="panel-heading"><h2 id="attention-title">Needs attention</h2>
       <div class="page-actions">${state.mode === 'example' ? `${badge('Example workspace', 'blue')} ${button('Return to working records', 'mode')}`
-        : button('Try a linked example', 'mode')}<a class="button button-outline button-small" href="#my-work">My work</a></div></div>
+        : button('Try a linked example', 'mode')}<a class="button button-outline button-small" href="#recap">Day recap</a><a class="button button-outline button-small" href="#my-work">My work</a></div></div>
       <div class="attention-body">${state.error ? info(state.error, 'warn') : ''}
       ${state.data || state.mode === 'example' ? `${rows.length ? `<div class="filters attention-tabs" role="group" aria-label="Filter work priorities">
         ${sections.map(section => `<button class="filter ${section === filter ? 'active' : ''}" type="button" data-business="attention-filter"
@@ -715,7 +716,7 @@
 
   function click(element) {
     const action = element.dataset.business;
-    if ((state.busy || state.commitmentBusy) && ['mode', 'confirm-import', 'clear-inbox', 'toggle-row'].includes(action)) return;
+    if ((state.busy || state.commitmentBusy || state.recapBusy) && ['mode', 'confirm-import', 'clear-inbox', 'toggle-row'].includes(action)) return;
     const file = data();
     if (refused(action)) return;
     switch (action) {
@@ -724,7 +725,7 @@
         state.mode = state.mode === 'work' ? 'example' : 'work'; state.sample ??= memory.example({ team: true });
         Object.assign(state, { selected: '', editing: false, effect: null, openIssue: '', issueFilter: 'Open', error: '', notice: '', scenario: null,
           deskOrder: null, planOrder: null, planQuantity: null, planQuote: null, planAlternative: null, planDate: null, allocationInput: null, allocation: null,
-          actionOrder: '', actionOwner: '', openAction: '', actionFilter: 'Active', handoverDraft: null, handoverOrder: '', handoverIssue: '',
+          actionOrder: '', actionOwner: '', openAction: '', actionFilter: 'Active', recap: null, recapDraft: null, recapAuthor: '', handoverDraft: null, handoverOrder: '', handoverIssue: '',
           handoverOpen: '', guideTopic: '', guideQuery: '', receiptDraft: null, receiptOrder: '', receiptInvoice: '', workPerson: state.mode === 'example' ? 'Mira Shah' : savedPerson(),
           workFilter: 'My assignments', verificationId: state.mode === 'example' ? state.sample.records.find(item => item.label === 'IND-831')?.id : '',
           verificationPolicyOpen: false, commitmentSource: null, commitmentProposals: null,
@@ -776,6 +777,18 @@
       }
       case 'action-filter': state.actionFilter = element.dataset.value; refresh(); break;
       case 'work-filter': state.workFilter = element.dataset.value; refresh(); break;
+      case 'recap-show': keepRecapDraft(); state.notice = ''; state.error = ''; state.recap = { date: element.dataset.date, scope: element.dataset.scope }; refresh(); break;
+      case 'recap-ai': void summariseRecap(); break;
+      case 'recap-print':
+        document.querySelectorAll('.recap .issue').forEach(item => { item.open = true; });
+        window.print(); break;
+      case 'recap-whatsapp': window.open(globalThis.ClarionInsights.whatsapp(recap.message(recap.build(file, state.recap ?? {}))), '_blank', 'noopener'); break;
+      case 'recap-copy':
+        Promise.resolve().then(() => navigator.clipboard.writeText(recap.message(recap.build(file, state.recap ?? {})))).then(() => {
+          announce('Recap copied.'); element.textContent = 'Copied';
+          setTimeout(() => { if (element.isConnected) element.textContent = 'Copy'; }, 1600);
+        }, () => announce('The recap could not be copied. Use Print instead.'));
+        break;
       case 'open-brief': state.handoverOpen = element.dataset.briefId; state.notice = ''; host.navigate('handover');
         focusCard('handover', state.handoverOpen, 'handover'); break;
       case 'receipt-form':
@@ -1052,8 +1065,32 @@
     }
   }
 
+  // The page is redrawn around a half-written event, so what was typed is kept first.
+  function keepRecapDraft() {
+    const form = document.querySelector('[data-business-form="recap-event"]:not([data-id])[data-dirty]');
+    if (!form) return;
+    state.recapDraft = Object.fromEntries(new FormData(form));
+    delete state.recapDraft.pin;
+  }
+  async function summariseRecap() {
+    if (state.recapBusy || state.busy) return;
+    const report = recap.build(data(), state.recap ?? {});
+    keepRecapDraft();
+    state.recap = { date: report.date, scope: report.period.scope };
+    Object.assign(state, { recapBusy: true, error: '', notice: '' });
+    refresh();
+    let summary, problem = '';
+    try { summary = await recap.summarise(report); } catch (error) { problem = error.message; }
+    keepRecapDraft();
+    state.recapBusy = false;
+    // The reader may have moved on to another page while waiting. Redrawing it would clear a form they are filling in.
+    const here = host.route() === 'recap';
+    if (summary) await commit(current => recap.keep(current, summary), () => { if (here) state.notice = 'Summary written. Check it against the events below.'; }, { quiet: !here });
+    else if (here) { state.error = problem; announce(problem); refresh(); }
+  }
+
   // These save an approval, so they need the approver's PIN once PINs are in use.
-  const guarded = new Set(['approve-quote', 'verify-invoice', 'manager-review', 'draft-invoice-policy', 'publish-invoice-policy', 'approve-spec', 'approver-save']);
+  const guarded = new Set(['approve-quote', 'verify-invoice', 'manager-review', 'draft-invoice-policy', 'publish-invoice-policy', 'approve-spec', 'approver-save', 'recap-event']);
   function refused(action) {
     const reason = account.refusal(action);
     if (reason) { state.error = reason; state.notice = ''; refresh(); announce(reason); }
@@ -1062,7 +1099,7 @@
   function submit(form, submitter) {
     if (state.busy || state.checkingPin || refused(form.dataset.businessForm)) return;
     // A signed-in person can only decide under their own name.
-    if (account.who() && [...account.APPROVE, 'decision'].includes(form.dataset.businessForm) && form.elements.author) form.elements.author.value = account.who();
+    if (account.who() && account.NAMED.includes(form.dataset.businessForm) && form.elements.author) form.elements.author.value = account.who();
     if (!guarded.has(form.dataset.businessForm) || !approvers.list(data()).length) { perform(form, submitter); return; }
     state.checkingPin = true;
     form.querySelector('.save-error')?.remove();
@@ -1166,6 +1203,19 @@
           try { account.settings.set(personPreference, state.workPerson); } catch { /* Use the selection for this visit. */ }
         }
         refresh(); break;
+      case 'recap-date': keepRecapDraft(); state.recap = { ...state.recap, date: values.date }; refresh(); break;
+      case 'recap-event': {
+        const { id } = form.dataset, revision = Number(form.dataset.revision);
+        if (!id) state.recapDraft = { ...values, pin: undefined, pinPass: undefined };
+        commit(current => id && values.method === 'remove' ? recap.remove(current, id, revision, values) : recap.save(current, values, { id, revision }), () => {
+          state.recapAuthor = values.author;
+          if (id && values.method === 'remove') { state.notice = 'Event removed.'; return; }
+          if (!id) state.recapDraft = null;
+          state.recap = { ...state.recap, date: values.date };
+          state.notice = id ? 'Event changed.' : 'Event saved.';
+        });
+        break;
+      }
       case 'record-delivery': {
         const { orderId, revision } = form.dataset;
         const invoiceId = state.receiptInvoice;

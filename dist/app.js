@@ -126,6 +126,7 @@
       ['impact', 'Problems found', 'alert', 'Everything that looks wrong, with the records behind it.'],
       ['actions', 'Tasks', 'todo', 'Give a problem to someone and track it until it is done.'],
       ['my-work', 'My work', 'check', 'One person’s tasks, dates and handovers.'],
+      ['recap', 'Day recap', 'history', 'What happened on a day you missed, or in a week.'],
       ['handover', 'Shift handover', 'history', 'Pass open work to the next shift.'],
       ['guides', 'How-to guides', 'file', 'Steps for common problems.']
     ] },
