@@ -8,7 +8,7 @@
   const VERSION = 1;
   const LIMIT = 60 * 1024 * 1024;
   const plain = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-  const lists = ['approvers', 'removals', 'records', 'events', 'reviewHistory', 'invoiceReviews', 'commitments', 'handovers', 'invoicePolicyHistory', 'invoiceManagerReviews', 'quoteApprovalHistory'];
+  const lists = ['approvers', 'removals', 'records', 'events', 'reviewHistory', 'invoiceReviews', 'commitments', 'handovers', 'dayEvents', 'daySummaries', 'invoicePolicyHistory', 'invoiceManagerReviews', 'quoteApprovalHistory'];
   const maps = ['decisions', 'actions', 'problemGuides', 'quoteApprovals', 'automation', 'historyArchive', 'invoicePolicy', 'invoicePolicyDraft'];
 
   function create(file, settings = {}, at = new Date().toISOString()) {
@@ -77,6 +77,7 @@
     for (const key of lists) if (source[key] !== undefined && (!Array.isArray(source[key]) || source[key].some(item => !plain(item)))) throw new Error(`This backup is damaged: ${key} is unreadable. Nothing was changed.`);
     for (const key of maps) if (source[key] !== undefined && source[key] !== null && !plain(source[key])) throw new Error(`This backup is damaged: ${key} is unreadable. Nothing was changed.`);
     if ((source.approvers ?? []).some(entry => !globalThis.ClarionApprovers?.valid(entry))) throw new Error('This backup is damaged: approval PINs are unreadable. Nothing was changed.');
+    if ((source.dayEvents ?? []).some(item => !globalThis.ClarionRecap?.validEvent(item)) || (source.daySummaries ?? []).some(item => !globalThis.ClarionRecap?.validSummary(item))) throw new Error('This backup is damaged: the day recap is unreadable. Nothing was changed.');
     const auto = source.automation ?? {};
     if (['inbox', 'runs', 'planReviews'].some(key => auto[key] !== undefined && (!Array.isArray(auto[key]) || auto[key].some(item => !plain(item)))) || (auto.fingerprints !== undefined && !plain(auto.fingerprints))) {
       throw new Error('This backup is damaged: automation is unreadable. Nothing was changed.');

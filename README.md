@@ -14,7 +14,7 @@ The menu has eight sections. Each section shows its pages as tabs at the top. Th
 | Orders | Track orders (Order desk), Read an order (Order extraction), Plan a purchase (Scenario planning) |
 | Suppliers | Supplier scores (Supplier evidence), Compare quotes (Quote comparison), Supplier messages (Supplier reminders), Promises (Commitments) |
 | Products | Check a part (Compatibility check), Check a listing (Listing audit), Check a label (Packaging inspection) |
-| To do | Problems found (Business impact), Tasks (Action queue), My work, Shift handover, How-to guides (Problem guides) |
+| To do | Problems found (Business impact), Tasks (Action queue), My work, Day recap, Shift handover, How-to guides (Problem guides) |
 | Files | Add files (Universal import), All records (Business records), Auto import (Automation), Saved checks (Case workspace) |
 
 What changed in the code:
@@ -43,6 +43,8 @@ Choose **Order desk → Try a linked example** to review invoice balances, missi
 The **Action queue** collects findings automatically. Assign an owner and deadline, record progress, and export the filtered queue. If the evidence changes after an action is closed, the action returns to the active queue with its history. Record decisions on the linked finding.
 
 Start a **Shift handover** from the Action queue or Order desk. Link open work and leave notes for the incoming employee. The saved brief keeps the original next steps and shows when linked work has changed or cleared. The incoming employee can acknowledge receipt on the shared local workspace.
+
+Managers and heads record the important events of a day in **To do > Day recap**. Anyone who was away opens the day, or the week from Monday to Sunday, and reads the events or a summary, then prints, copies or sends it on WhatsApp. **Summarise with AI** uses the same local model as Promises (see below). Clarion drops any line of the AI's summary that names no recorded event or has a figure its events do not contain, and adds an important event that was left out. Wording can still be wrong, so the events stay below the summary. Without the model, the page lists the main events. Once approval PINs are in use, only a person with a PIN can record, change or remove an event. Events are kept on this computer, like all other records.
 
 Use **Problem guides** to look up steps for payment, supplier, order, and quality issues. Open a guide from a finding, or search for a procedure and save team-specific steps and escalation instructions. Confirmed problems come from the review history in that workspace.
 
