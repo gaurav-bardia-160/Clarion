@@ -47,7 +47,7 @@ Start a **Shift handover** from the Action queue or Order desk. Link open work a
 
 Use **Problem guides** to look up steps for payment, supplier, order, and quality issues. Open a guide from a finding, or search for a procedure and save team-specific steps and escalation instructions. Confirmed problems come from the review history in that workspace.
 
-The Windows app, PDF and photo recognition, and saved workspace all run locally. Open the same browser profile to access previously saved records. Records are held only in that profile, so use **Files > All records > Backup** to save a backup file and to restore one. **Save with a password** encrypts the file; nobody can open it without the password. **Automatic backup** keeps one unencrypted copy per weekday in a folder you choose, while the app is open in Chrome or Edge.
+The Windows app, PDF and photo recognition, and saved workspace all run locally. Open the same browser profile to access previously saved records. Records are held only in that profile, so use **Settings > Privacy and backup** to save a backup file and to restore one. **Save with a password** encrypts the file; nobody can open it without the password. **Automatic backup** keeps one unencrypted copy per weekday in a folder you choose, while the app is open in Chrome or Edge.
 
 A workspace holds up to 15,000 records. **Settings > Privacy and backup > Space and archive** downloads a full backup and then takes finished records older than a date out of the workspace. **Delete record** on a record's page removes one record and its history.
 
