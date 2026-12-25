@@ -1,5 +1,14 @@
 # Clarion development continuation
 
+## Added and fixed on 25 December 2026
+
+- Logins (`dist/account.js`): an owner account, managers and staff with first passwords, a recovery code, and an automatic lock. Records and private settings are encrypted with one key that each password unlocks. Roles are enforced by the app, not by the encryption, because everyone who signs in holds the same key.
+- Settings holds Account, People and roles, Preferences, and Privacy and backup. Search moved into the menu.
+- Approval uses the GST checks. A wrong GSTIN, half the tax or a bill made out to another business has to be corrected. An odd rate or a missing GSTIN needs a reason. No GST at all is only a note, because many goods are exempt. Tally export holds back wrong GSTINs. A bill without GST problems keeps the approval it had.
+- Editing a record follows the import rules. An odd GSTR-2B file gives a message. Bills with equal totals are compared quickly. Figures the local model writes in words are checked. Approval functions need a checked PIN once there are PINs.
+- Tests: `tests/account.cjs`, `tests/security.cjs`, `tests/round3.cjs` and `tests/round3-app.cjs`.
+- Still open: logins and records do not reach other computers, emails are not checked, and Tally Prime, real GSTR-2B files and the GST rules need a check by a person.
+
 ## Fixed after the 24 December 2026 production test
 
 - `tests/production-fixes.cjs` and `tests/production-fixes-app.cjs` hold a check for each reported problem.
