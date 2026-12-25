@@ -36,7 +36,7 @@ const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.ex
       if (route.request().method() === 'OPTIONS') { await route.fulfill({ status: 204, headers }); return; }
       if (route.request().url().endsWith('/api/tags')) { await route.fulfill({ headers, json: { models: [{ name: 'qwen2.5:1.5b' }] } }); return; }
       asked = JSON.parse(JSON.parse(route.request().postData()).messages.at(-1).content);
-      await route.fulfill({ headers, json: { message: { content: JSON.stringify({ lines: [{ number: 1, text: 'Order desk moved upstairs by Friday.' }, { number: 2, text: 'Rent of ₹99,999 paid.' }] }) } } });
+      await route.fulfill({ headers, json: { message: { content: JSON.stringify({ lines: [{ number: 1, text: 'Order desk moved upstairs. Movers will finish by Friday.' }, { number: 2, text: 'Rent of ₹99,999 paid.' }] }) } } });
     });
     const main = page.locator('main'), record = page.locator('.recap-record'), summary = page.locator('[data-recap="summary"]'), events = page.locator('[data-recap="events"]');
     const add = async (title, important = false, details = '') => {
@@ -71,7 +71,7 @@ const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.ex
     running = true;
     await main.getByRole('button', { name: 'Week', exact: true }).click();
     await summary.getByRole('button', { name: 'Summarise with AI' }).click();
-    await summary.getByText('Order desk moved upstairs by Friday.').waitFor();
+    await summary.getByText('Order desk moved upstairs. Movers will finish by Friday.').waitFor();
     await summary.getByText(/Machine 2 stopped/).waitFor();
     await summary.getByText(/rent of ₹40,000 was paid/).waitFor();
     assert.equal(asked.lines.length, 2);

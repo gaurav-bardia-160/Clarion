@@ -52,6 +52,23 @@ assert(!ok('Indigo accepted eight closures.', 'Eight closures were accepted from
 assert(!ok('Release the payment.', 'Do not release the payment to the bank.'));
 assert(!ok("Don't worry, release the payment.", "Don't release the payment to the bank."));
 assert(!ok('Peak agreed the second payment.', 'Peak Components agreed the payment is not due. The second payment can wait.'));
+// Lines that read well but drop the word that matters.
+for (const [line, from] of [
+  ['Order from Harbour Works. 12 rails.', 'Order from Harbour Works cancelled. They wanted 12 rails.'],
+  ['Asha said Machine 3. Should use it.', 'Asha said Machine 3 is unsafe. Nobody should use it.'],
+  ['Quality check for 15 flanges.', 'Quality check failed for 15 flanges from the new batch.'],
+  ['Ravi the offer from Peak Components ₹500.', 'Ravi refused the offer from Peak Components. It was ₹500.'],
+  ['Payment received. ₹40,000.', 'Payment received today. ₹40,000 is still due.'],
+  ['80 than the register.', 'Count is 80 fewer than the register says.'],
+  ['Delivery 29 December.', 'Delivery is delayed to 29 December.'],
+  ['Contract Mira Shah.', 'Contact person is Mira Shah in stores.'],
+  ['Office close on Friday.', 'The office will close early on Friday.']
+]) assert(!ok(line, from), line);
+// Good lines from the real model.
+for (const [line, from] of [
+  ['Harbour Works liked inspection rail and may order 12 more.', 'Harbour Works visited the workshop. They liked the inspection rail and may order 12 more.'],
+  ['Forklift battery replaced. Cost ₹32,500, 18 month warranty.', 'Forklift battery replaced. The new battery cost ₹32,500 and has an 18 month warranty.']
+]) assert(ok(line, from), line);
 
 (async () => {
   const server = (content, models = [{ name: 'qwen2.5:1.5b' }]) => {
@@ -90,12 +107,16 @@ assert(!ok('Peak agreed the second payment.', 'Peak Components agreed the paymen
   await assert.rejects(recap.summarise(full, server('', [])), /not running/);
   await assert.rejects(recap.summarise(full, async () => { throw new Error('offline'); }), /not running/);
   await assert.rejects(recap.summarise(full, server('not json')), /reliably/);
+  const answers = [reply('Costs ₹1.'), reply('Stock count 40.')];
+  const second = await recap.summarise(full, async url => ({ ok: true, json: async () => url.endsWith('/api/tags') ? { models: [{ name: 'qwen2.5:1.5b' }] } : { message: { content: answers.shift() } } }));
+  assert.equal(second.shortened, 1, 'an unusable first answer is asked for once more');
+  await assert.rejects(recap.summarise(recap.build(add(blank, { title: 'Machine kharab ho gayi', details: 'Kal theek hogi, mistri aayega', important: '' }, 'a'), { today }), good), /nothing for the AI/, 'Hinglish stays as written');
   await assert.rejects(recap.summarise(full, server(reply('Costs ₹1.', 'Rent unpaid.'))), /reliably/);
   await assert.rejects(recap.summarise(recap.build(add(blank, {}, 'a'), { today }), good), /nothing for the AI/);
 
   // A busy day gives the model a limited number of events and still lists all of them.
   let busy = blank;
-  for (let index = 0; index < 60; index += 1) busy = add(busy, { title: `Event ${index}`, details: 'More words here '.repeat(20), important: '' }, `id-${index}`.slice(0, 5));
+  for (let index = 0; index < 60; index += 1) busy = add(busy, { title: `Event ${index}`, details: 'Extra words here '.repeat(20), important: '' }, `id-${index}`.slice(0, 5));
   const long = server(reply('Event 0.'));
   assert.equal((await recap.summarise(recap.build(busy, { today }), long)).points.length, 60);
   assert(long.calls[1][1].body.length < 7500);
