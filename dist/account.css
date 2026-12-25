@@ -48,6 +48,27 @@
 .account-who strong { font-size: .8125rem; font-weight: 600; }
 .account-who small { color: var(--graphite); font-size: .6875rem; }
 .account-who .button { flex: none; min-height: 1.9rem; padding-inline: .65rem; font-size: .75rem; }
+
+/* People and roles */
+.people-page .business-head { margin-bottom: 1.25rem; }
+.people-list { margin: 0; padding: 0; list-style: none; }
+.people-row { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; padding: .95rem 1.25rem; border-top: 1px solid var(--rule); }
+.people-row:first-child { border-top: 0; }
+.people-name { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+.people-name strong, .people-name small { display: block; }
+.people-name small { margin-top: .15rem; color: var(--graphite); }
+.people-page :is(input, select) { min-height: 2.4rem; padding: .45rem .7rem; border: 1px solid var(--rule-strong); border-radius: var(--radius-control); background: var(--sheet); color: var(--ink); font: 400 .9375rem var(--font); }
+.people-row select { min-height: 2.1rem; }
+.people-confirm { flex-basis: 100%; padding: .9rem 1rem; border-radius: var(--radius-control); background: var(--warn-soft); }
+.people-confirm p { margin: 0 0 .7rem; }
+.people-form { display: grid; grid-template-columns: 1fr 1.3fr 9rem auto; align-items: end; gap: .9rem; }
+.people-form label { display: grid; gap: .35rem; min-width: 0; font-size: .875rem; font-weight: 500; }
+.people-form .account-message { grid-column: 1 / -1; }
+.people-given dl { display: grid; grid-template-columns: max-content 1fr; gap: .5rem 1.25rem; margin: 1rem 0; }
+.people-given dt { color: var(--graphite); }
+.people-given dd { margin: 0; overflow-wrap: anywhere; font-weight: 600; }
+.people-given .account-mono { font-family: var(--mono); user-select: all; }
+@media (max-width: 60rem) { .people-form { grid-template-columns: 1fr; } }
 @media (max-width: 52rem) {
   .account { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .account-side { min-height: 0; padding: 1.4rem 1.5rem; }

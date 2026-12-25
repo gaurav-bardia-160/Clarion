@@ -94,12 +94,12 @@ const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.ex
     const signIn = async (email, value) => { await page.getByLabel('Email').fill(email); await password().fill(value); await button('Sign in').click(); };
     await signIn('someone@example.com', secret);
     await says('The email or password is wrong.');
-    for (let attempt = 0; attempt < 4; attempt += 1) { await signIn('asha@example.com', `wrong-password-${attempt}`); await page.waitForFunction(() => !document.querySelector('.account-submit').disabled && document.querySelector('.account-message').textContent); }
+    for (let attempt = 0; attempt < 5; attempt += 1) { await signIn('asha@example.com', `wrong-password-${attempt}`); await page.waitForFunction(() => !document.querySelector('.account-submit').disabled && document.querySelector('.account-message').textContent); }
     await page.reload();
     await signIn('asha@example.com', secret);
     await says('Too many wrong tries.');
     await shot('sign-in-wait');
-    await page.evaluate(() => { const saved = JSON.parse(localStorage['clarion-account-v1']); saved.waitUntil = 0; localStorage['clarion-account-v1'] = JSON.stringify(saved); });
+    await page.evaluate(() => { const saved = JSON.parse(localStorage['clarion-account-v1']); saved.people[0].waitUntil = 0; localStorage['clarion-account-v1'] = JSON.stringify(saved); });
 
     // Keep me signed in covers a second window, and signing out there signs out this one too.
     await page.getByLabel('Keep me signed in on this computer').check();
@@ -127,6 +127,126 @@ const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.ex
     await says('The email or password is wrong.');
     await signIn('asha@example.com', 'a new password');
     await button('Sign out').waitFor();
+
+    // The owner adds people. Each gets a first password, chooses their own, and can do only what their role allows.
+    const own = 'a new password';
+    await page.goto(`${url}#people`);
+    await heading('People and roles').waitFor();
+    const addPerson = async (name, email, role) => {
+      await page.locator('.people-form [name=name]').fill(name);
+      await page.locator('.people-form [name=email]').fill(email);
+      await page.locator('.people-form [name=role]').selectOption(role);
+      await button('Add person').click();
+    };
+    await addPerson('Priya', 'asha@example.com', 'Staff');
+    await page.locator('.people-form').getByText('Someone here already uses this email.').waitFor();
+    await addPerson('Priya', 'priya@example.com', 'Staff');
+    await heading('First password for Priya').waitFor();
+    const given = await page.locator('#people-password').innerText();
+    await shot('people');
+    await addPerson('priya', 'other@example.com', 'Staff');
+    await page.locator('.people-form').getByText('Someone here already has this name.', { exact: false }).waitFor();
+    await addPerson('Manoj', 'manoj@example.com', 'Manager');
+    await heading('First password for Manoj').waitFor();
+    const managerGiven = await page.locator('#people-password').innerText();
+    const bill = 'Invoice Number,Supplier,Invoice Date,Currency,Subtotal,Tax,Invoice Total\nAC-1,Acme Traders,2026-12-01,INR,1000,180,1180\n';
+    const swap = async (email, value) => { await button('Sign out').click(); await signIn(email, value); };
+    const openBill = async () => { await page.goto(`${url}#overview`); await page.goto(`${url}#verification`); await page.getByRole('heading', { level: 1 }).waitFor(); };
+
+    await swap('priya@example.com', given);
+    await heading('Choose your password').waitFor();
+    await hidden();
+    await page.reload();
+    await heading('Sign in').waitFor();
+    await signIn('priya@example.com', given);
+    await heading('Choose your password').waitFor();
+    await password().fill(given);
+    await button('Save and open Clarion').click();
+    await says('different from the first one');
+    await password().fill('priya own password');
+    await button('Save and open Clarion').click();
+    await button('Sign out').waitFor();
+    await page.goto(`${url}#intake`);
+    await page.getByLabel('Paste text').fill(bill);
+    await button('Read this text').click();
+    await button('Save 1 reviewed record').click();
+    await page.locator('main').getByText('1 reviewed record(s) processed.', { exact: true }).waitFor();
+    await openBill();
+    await page.getByText('Only the owner or a manager can approve this.').first().waitFor();
+    assert.equal(await page.locator('[data-business-form=verify-invoice]').count(), 0);
+    await shot('staff-bill');
+    await page.goto(`${url}#people`);
+    await heading('People and roles').waitFor();
+    assert.equal(await page.locator('.people-form, .people-row select, .people-row button').count(), 0);
+    await page.goto(`${url}#records`);
+    await heading('All records').waitFor();
+    for (const action of ['backup-save', 'delete-record', 'auto-backup-pick']) assert.equal(await page.locator(`[data-business=${action}]`).count(), 0, action);
+    assert.equal(await page.locator('#backup-file, [data-business-form=approver-save], [data-business-form=backup-sealed]').count(), 0);
+    // Putting a removed control back into the page does not get past the check behind it.
+    const records = () => page.evaluate(() => globalThis.RelayMemory.load('work').then(file => ({ records: file.records, reviews: file.invoiceReviews ?? [], events: file.events })));
+    const [saved] = (await records()).records;
+    await page.evaluate(({ id, revision }) => {
+      const forged = document.createElement('button');
+      Object.assign(forged.dataset, { business: 'delete-confirm', recordId: id, revision });
+      document.querySelector('main .business-view').append(forged); forged.click();
+    }, saved);
+    await page.getByText('Only the owner can do this.').first().waitFor();
+    assert.equal((await records()).records.length, 1);
+    assert.equal((await records()).events[0].by, 'Priya');
+    await assert.rejects(page.evaluate(() => globalThis.ClarionAccount.addPerson({ name: 'X', email: 'x@example.com', role: 'Manager' })), /Only the owner/);
+
+    // A manager approves under their own name, whatever is typed into the form.
+    await swap('manoj@example.com', managerGiven);
+    await heading('Choose your password').waitFor();
+    await password().fill('manoj own password');
+    await button('Save and open Clarion').click();
+    await button('Sign out').waitFor();
+    await openBill();
+    const hold = page.locator('[data-business-form=verify-invoice]').first();
+    assert.equal(await hold.locator('[name=author]').inputValue(), 'Manoj');
+    await hold.locator('[name=author]').evaluate(box => { box.readOnly = false; box.value = 'Asha'; });
+    await hold.locator('[name=note]').fill('Waiting for the order');
+    await hold.locator('button').click();
+    await page.getByText('Invoice decision recorded.').first().waitFor();
+    assert.equal((await records()).reviews[0].author, 'Manoj');
+
+    // A person who is removed loses the window they have open, and cannot sign in again.
+    await swap('asha@example.com', own);
+    await button('Sign out').waitFor();
+    const theirs = await context.newPage();
+    await theirs.goto(url);
+    await theirs.getByLabel('Email').fill('priya@example.com');
+    await theirs.locator('#account-password').fill('priya own password');
+    await theirs.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await theirs.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
+    await page.goto(`${url}#people`);
+    await page.getByLabel('Role for Priya').selectOption('Manager');
+    await page.getByText('Role changed.').waitFor();
+    await theirs.locator('.account-who').getByText('Manager').waitFor();
+    await button('Remove Priya').click();
+    await page.locator('.people-confirm').getByRole('button', { name: 'Remove', exact: true }).click();
+    await page.locator('main').getByText('Person removed.').waitFor();
+    await theirs.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
+    await theirs.close();
+    await button('New password for Manoj').click();
+    await heading('First password for Manoj').waitFor();
+    await swap('manoj@example.com', 'manoj own password');
+    await says('The email or password is wrong.');
+
+    // An account from the first version of the login page becomes the owner.
+    const older = await (await browser.newContext()).newPage();
+    await older.goto(url);
+    await older.evaluate(async () => {
+      await globalThis.ClarionAccount.create({ name: 'Old', business: 'Shop', email: 'old@example.com', password: 'old password', keep: false });
+      const { business, people: [{ id, role, ...owner }] } = JSON.parse(localStorage['clarion-account-v1']);
+      localStorage['clarion-account-v1'] = JSON.stringify({ business, ...owner });
+      sessionStorage.clear();
+    });
+    await older.reload();
+    await older.getByLabel('Email').fill('old@example.com');
+    await older.locator('#account-password').fill('old password');
+    await older.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await older.locator('.account-who').getByText('Owner').waitFor();
 
     // Without an account the app opens as before, and an account can be added later.
     const plain = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();

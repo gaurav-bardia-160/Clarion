@@ -76,7 +76,7 @@
 
   function route() {
     const id = location.hash.slice(1);
-    return byId(id) || Object.hasOwn(business.views, id) || ['automation', 'case', 'sample-case'].includes(id) ? id : 'overview';
+    return byId(id) || Object.hasOwn(business.views, id) || ['automation', 'case', 'sample-case', 'people'].includes(id) ? id : 'overview';
   }
 
   function navigate(id) {
@@ -94,7 +94,8 @@
   const navigation = [
     { name: 'Home', icon: 'home', pages: [
       ['overview', 'Home', 'home', 'See the money at stake and what needs you today.'],
-      ['report', 'Owner report', 'file', 'One page for the owner to print or send on WhatsApp.']
+      ['report', 'Owner report', 'file', 'One page for the owner to print or send on WhatsApp.'],
+      ['people', 'People and roles', 'people', 'Add your staff and choose what each person can do.']
     ] },
     { name: 'Ask Clarion', icon: 'ask', pages: [
       ['ask', 'Ask Clarion', 'ask', 'Ask about money, deliveries, suppliers, prices or GST.']
@@ -321,12 +322,13 @@
     const isCase = id === 'case' || id === 'sample-case';
     renderNav(id);
     $('#breadcrumb').textContent = sectionOf(id).name;
-    root.innerHTML = tool ? workbench(tool) : isCase ? casePage(id === 'sample-case') : id === 'automation' ? automation.render() : Object.hasOwn(business.views, id) ? business.render(id) : overview();
+    root.innerHTML = tool ? workbench(tool) : isCase ? casePage(id === 'sample-case') : id === 'automation' ? automation.render() : id === 'people' ? globalThis.ClarionAccount.renderPeople() : Object.hasOwn(business.views, id) ? business.render(id) : overview();
     if (state.completed && id === 'overview') {
       root.insertAdjacentHTML('afterbegin', `<div class="complete-banner" role="status">${icon('check')}<span>Tour finished.</span><a class="button button-outline button-small" href="#sample-case">See sample checks</a><button class="text-button" data-action="dismiss">Dismiss</button></div>`);
     }
     if (id === 'overview') $('#home-actions').prepend(...$$('.attention-panel .page-actions > :not(a)'));
     globalThis.ClarionWords.apply(root);
+    globalThis.ClarionAccount.fit(root);
     root.classList.toggle('is-entering', changedPage);
     if (id === 'overview' || id === 'report') countMoney();
     if (changedPage) closeMenu();
@@ -1009,5 +1011,6 @@
   business.connect({ route, navigate, refresh: render, announce, read: extractDocument, export: exportCsv, legacy: openLegacy,
     searchUpdated: () => { if (finder.open && finderQuery.value.trim()) renderFinder(); } });
   void automation.connect({ route, refresh: render, announce, read: extractDocument, review: business.reviewAutomation });
+  globalThis.ClarionAccount.onChange(render);
   render();
 })();

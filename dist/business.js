@@ -13,6 +13,7 @@
   const commitments = globalThis.RelayCommitments;
   const backup = globalThis.ClarionBackup;
   const approvers = globalThis.ClarionApprovers;
+  const account = globalThis.ClarionAccount;
   const views = { 'my-work': 'My work', desk: 'Order desk', impact: 'Business impact', actions: 'Action queue', handover: 'Shift handover', guides: 'Problem guides',
     intake: 'Universal import', records: 'Business records', planning: 'Scenario planning', verification: 'Invoice verification',
     commitments: 'Commitments', suppliers: 'Supplier evidence', ...(globalThis.ClarionGrowth?.VIEWS ?? {}) };
@@ -81,7 +82,13 @@
     let keepDraft = false;
     try {
       let before;
-      const apply = file => { before = file; return transform(file); };
+      const apply = file => {
+        before = file;
+        const next = transform(file), by = account.who();
+        // New lines in the history say who was signed in.
+        if (!by || !next?.events || next.events === file.events) return next;
+        return { ...next, events: next.events.map((event, index) => index < file.events.length || event.by ? event : { ...event, by }) };
+      };
       if (mode === 'example') state.sample = apply(state.sample);
       else { state.data = await memory.write('work', apply); channel?.postMessage('updated'); void protectStorage(); queueAutoBackup(); }
       success?.(before, mode === 'example' ? state.sample : state.data);
@@ -405,7 +412,7 @@
       ${transactions.length ? `<h3 class="record-subheading">Supplier history</h3><p class="muted-copy">${transactions.filter(item => item.type === 'quote').length} quotes · ${transactions.filter(item => item.type === 'invoice').length} invoices · ${transactions.filter(item => item.type === 'payment').length} payment records</p>
         ${button('Review supplier evidence', 'open-supplier', `data-supplier="${esc(supplier)}"`)}` : ''}
       ${related.length ? `<h3 class="record-subheading">Related records</h3><ul class="plain-list">${related.slice(0, 20).map(link => { const id = link.a === record.id ? link.b : link.a; return `<li>${recordLink(id, summary(byId(file, id)))} · ${esc(link.basis)} ${badge(link.confidence, link.confidence === 'Matched' ? 'green' : 'blue')}</li>`; }).join('')}</ul>` : ''}
-      ${history.length ? `<details class="record-revisions"><summary>Revision history</summary><ul class="plain-list">${history.map(event => `<li><strong>${esc(event.type)}</strong> · ${esc(new Date(event.at).toLocaleString())}${event.changed?.length ? ` · ${esc(event.changed.slice(0, 8).map(key => `${core.fieldLabels[key]}: ${event.record.fields[key] || 'cleared'}`).join(' · '))}` : ''}${event.note ? `<br>${esc(event.author)} · ${esc(event.note)}` : ''}</li>`).join('')}</ul></details>` : ''}</div></section>`;
+      ${history.length ? `<details class="record-revisions"><summary>Revision history</summary><ul class="plain-list">${history.map(event => `<li><strong>${esc(event.type)}</strong> · ${esc(new Date(event.at).toLocaleString())}${event.by ? ` · by ${esc(event.by)}` : ''}${event.changed?.length ? ` · ${esc(event.changed.slice(0, 8).map(key => `${core.fieldLabels[key]}: ${event.record.fields[key] || 'cleared'}`).join(' · '))}` : ''}${event.note ? `<br>${esc(event.author)} · ${esc(event.note)}` : ''}</li>`).join('')}</ul></details>` : ''}</div></section>`;
   }
 
   function deskPage(file) {
@@ -681,6 +688,7 @@
     const action = element.dataset.business;
     if ((state.busy || state.commitmentBusy) && ['mode', 'confirm-import', 'clear-inbox', 'toggle-row'].includes(action)) return;
     const file = data();
+    if (refused(action)) return;
     switch (action) {
       case 'mode':
         if (state.staged.length) { state.error = 'Save or clear the current import before switching workspaces.'; refresh(); return; }
@@ -941,6 +949,7 @@
   }
 
   async function openBackup(file, password) {
+    if (refused('backup-restore')) return;
     if (!file) return;
     state.error = ''; state.notice = ''; state.restore = null;
     try {
@@ -1016,8 +1025,15 @@
 
   // These save an approval, so they need the approver's PIN once PINs are in use.
   const guarded = new Set(['approve-quote', 'verify-invoice', 'manager-review', 'draft-invoice-policy', 'publish-invoice-policy', 'approve-spec', 'approver-save']);
+  function refused(action) {
+    const reason = account.refusal(action);
+    if (reason) { state.error = reason; state.notice = ''; refresh(); announce(reason); }
+    return Boolean(reason);
+  }
   function submit(form, submitter) {
-    if (state.busy || state.checkingPin) return;
+    if (state.busy || state.checkingPin || refused(form.dataset.businessForm)) return;
+    // A signed-in person can only decide under their own name.
+    if (account.who() && [...account.APPROVE, 'decision'].includes(form.dataset.businessForm) && form.elements.author) form.elements.author.value = account.who();
     if (!guarded.has(form.dataset.businessForm) || !approvers.list(data()).length) { perform(form, submitter); return; }
     state.checkingPin = true;
     form.querySelector('.save-error')?.remove();

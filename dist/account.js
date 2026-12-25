@@ -1,5 +1,5 @@
 // The login page. Runs in the head, before the page is drawn, so nothing shows before sign-in.
-// One account per computer. The password is kept only as a salted hash on this computer. This is a screen lock:
+// One business per computer, with a login for each person. The password is kept only as a salted hash on this computer. This is a screen lock:
 // it does not encrypt saved records, and the email is not checked. An online account service would replace `store` below.
 (() => {
   'use strict';
@@ -49,33 +49,69 @@
     if (password.length > 200) throw new Error('Use a password of 200 characters or fewer.');
   }
 
+  // What each role may do. The checks in business.js use this list too, so hiding a button is never the only guard.
+  const ROLES = {
+    Owner: 'Everything, including people, deleting and restoring',
+    Manager: 'Add and check bills, approve them, set approval rules',
+    Staff: 'Add and check bills, but not approve them'
+  };
+  const APPROVE = ['approve-quote', 'verify-invoice', 'manager-review', 'draft-invoice-policy', 'publish-invoice-policy', 'approve-spec'];
+  const OWNER = ['approver-save', 'archive-preview', 'archive-confirm', 'delete-record', 'delete-confirm', 'backup-save', 'backup-sealed', 'backup-unlock', 'backup-restore', 'auto-backup-pick', 'auto-backup-resume', 'auto-backup-off'];
+  const LIMIT = 50;
+
   const store = {
-    account() { const saved = read('localStorage', KEY); return saved?.password?.hash && saved?.recovery?.hash ? saved : null; },
+    account() {
+      const saved = read('localStorage', KEY);
+      if (Array.isArray(saved?.people) && saved.people.length) return saved;
+      // The first version of this page kept one person. That person is the owner.
+      if (saved?.password?.hash) { const { business, ...owner } = saved; return { business, people: [{ ...owner, id: 'owner', role: 'Owner' }] }; }
+      return null;
+    },
     skipped: () => read('localStorage', KEY)?.skipped === true,
     save: account => write('localStorage', KEY, account),
     skip: () => write('localStorage', KEY, { skipped: true })
   };
-  function session() {
+  const byEmail = (account, email) => account.people.find(person => person.email === tidyEmail(email));
+  // Reads the saved list again before each change, so a change made in another window is not lost.
+  function change(id, fields) {
     const account = store.account();
+    const people = account.people.map(person => person.id === id ? { ...person, ...fields } : person);
+    store.save({ ...account, people });
+    return people.find(person => person.id === id);
+  }
+  function session() {
     const found = read('sessionStorage', SESSION) ?? read('localStorage', SESSION);
-    return account && found?.email === account.email && found.at >= (account.signedOutAt ?? 0) ? account : null;
+    const person = found && store.account()?.people.find(item => item.id === found.id);
+    return person && !person.first && found.at >= (person.signedOutAt ?? 0) ? person : null;
   }
-  function begin(account, keep) {
+  function begin(person, keep) {
     forget('localStorage', SESSION);
-    write(keep ? 'localStorage' : 'sessionStorage', SESSION, { email: account.email, at: Date.now() });
+    forget('sessionStorage', SESSION);
+    write(keep ? 'localStorage' : 'sessionStorage', SESSION, { id: person.id, at: Date.now() });
   }
+  function details(name, email, account, id) {
+    const entry = { name: tidyName(name), email: tidyEmail(email) };
+    if (!entry.name) throw new Error('Enter a name.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/u.test(entry.email) || entry.email.length > 254) throw new Error('Enter a full email address, like name@business.com.');
+    const others = (account?.people ?? []).filter(person => person.id !== id);
+    if (others.some(person => person.email === entry.email)) throw new Error('Someone here already uses this email.');
+    // Approvals are recorded by name, so two people cannot share one.
+    const same = value => value.normalize('NFKC').toLocaleLowerCase();
+    if (others.some(person => same(person.name) === same(entry.name))) throw new Error('Someone here already has this name. Add a surname or initial, because approvals are recorded by name.');
+    return entry;
+  }
+  const fresh = { signedOutAt: 0, missed: 0, waitUntil: 0 };
 
   async function create({ name, business, email, password, keep }) {
-    if (store.account()) throw new Error('This computer already has an account. Sign in instead.');
-    const entry = { name: tidyName(name), business: tidyName(business), email: tidyEmail(email) };
-    if (!entry.name) throw new Error('Enter your name.');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/u.test(entry.email) || entry.email.length > 254) throw new Error('Enter a full email address, like name@business.com.');
+    const taken = () => { if (store.account()) throw new Error('This computer already has an account. Sign in instead.'); };
+    taken();
+    const entry = details(name, email);
     checkPassword(password);
     const code = makeCode();
-    const account = { ...entry, password: await seal(password), recovery: await seal(tidyCode(code)), createdAt: Date.now(), signedOutAt: 0, missed: 0, waitUntil: 0 };
-    if (store.account()) throw new Error('This computer already has an account. Sign in instead.');
-    store.save(account);
-    begin(account, keep);
+    const owner = { id: globalThis.crypto.randomUUID(), ...entry, role: 'Owner', password: await seal(password), recovery: await seal(tidyCode(code)), createdAt: Date.now(), ...fresh };
+    taken();
+    store.save({ business: tidyName(business), people: [owner] });
+    begin(owner, keep);
     return code;
   }
 
@@ -83,37 +119,87 @@
   async function guarded(email, test, wrong) {
     const account = store.account();
     if (!account) throw new Error('This computer has no account yet. Create one first.');
-    if (account.waitUntil > Date.now()) throw new Error('Too many wrong tries. Wait 30 seconds and try again.');
-    if (!await test(account) || tidyEmail(email) !== account.email) {
-      const missed = (store.account()?.missed ?? 0) + 1;
-      store.save({ ...account, missed: missed >= 5 ? 0 : missed, waitUntil: missed >= 5 ? Date.now() + 30000 : 0 });
+    const person = byEmail(account, email);
+    if (!person) { await seal('no such person'); throw new Error(wrong); }
+    if (person.waitUntil > Date.now()) throw new Error('Too many wrong tries. Wait 30 seconds and try again.');
+    if (!await test(person)) {
+      const missed = (byEmail(store.account(), email)?.missed ?? 0) + 1;
+      change(person.id, { missed: missed >= 5 ? 0 : missed, waitUntil: missed >= 5 ? Date.now() + 30000 : 0 });
       throw new Error(wrong);
     }
-    return { ...account, missed: 0, waitUntil: 0 };
+    return change(person.id, { missed: 0, waitUntil: 0 });
   }
+  // Someone signing in with a first password from the owner has to choose their own before anything opens.
   async function signIn({ email, password, keep }) {
-    const account = await guarded(email, kept => matches(String(password ?? ''), kept.password), 'The email or password is wrong.');
-    store.save(account);
-    begin(account, keep);
+    const person = await guarded(email, kept => matches(String(password ?? ''), kept.password), 'The email or password is wrong.');
+    if (person.first) return 'first';
+    begin(person, keep);
+    return '';
+  }
+  async function choose({ email, current, password, keep }) {
+    checkPassword(password);
+    if (password === current) throw new Error('Choose a password that is different from the first one.');
+    const person = await guarded(email, kept => matches(String(current ?? ''), kept.password), 'The first password is wrong. Sign in again.');
+    begin(change(person.id, { password: await seal(password), first: false }), keep);
   }
   async function recover({ email, code, password, keep }) {
     checkPassword(password);
-    const account = await guarded(email, kept => matches(tidyCode(code), kept.recovery), 'The email or recovery code is wrong.');
+    const person = await guarded(email, kept => kept.recovery ? matches(tidyCode(code), kept.recovery) : false, 'The email or recovery code is wrong.');
     const next = makeCode();
-    const changed = { ...account, password: await seal(password), recovery: await seal(tidyCode(next)), signedOutAt: Date.now() };
-    store.save(changed);
-    begin(changed, keep);
+    begin(change(person.id, { password: await seal(password), recovery: await seal(tidyCode(next)), signedOutAt: Date.now() }), keep);
     return next;
   }
   function signOut() {
-    const account = store.account();
-    if (account) store.save({ ...account, signedOutAt: Date.now() + 1 });
+    const person = session();
+    if (person) change(person.id, { signedOutAt: Date.now() + 1 });
     forget('sessionStorage', SESSION);
     forget('localStorage', SESSION);
   }
 
-  globalThis.ClarionAccount = Object.freeze({ create, signIn, recover, signOut, session, makePassword, skipped: store.skipped, exists: () => Boolean(store.account()) });
-  if (!page) return;
+  /* ---------- people ---------- */
+  function owner() { if (session()?.role !== 'Owner') throw new Error('Only the owner can change people.'); }
+  function staffRole(role) { if (!['Manager', 'Staff'].includes(role)) throw new Error('Choose Manager or Staff.'); return role; }
+  function other(id) {
+    owner();
+    const person = store.account().people.find(item => item.id === id);
+    if (!person) throw new Error('This person was already removed.');
+    if (person.role === 'Owner') throw new Error('The owner cannot be changed here.');
+    return person;
+  }
+  async function addPerson({ name, email, role }) {
+    owner(); staffRole(role);
+    details(name, email, store.account());
+    const password = makePassword(12), sealed = await seal(password);
+    owner();
+    const account = store.account(), entry = details(name, email, account);
+    if (account.people.length >= LIMIT) throw new Error(`Clarion holds up to ${LIMIT} people.`);
+    store.save({ ...account, people: [...account.people, { id: globalThis.crypto.randomUUID(), ...entry, role, password: sealed, first: true, createdAt: Date.now(), ...fresh }] });
+    return { ...entry, password };
+  }
+  async function resetPerson(id) {
+    const { name, email } = other(id);
+    const password = makePassword(12), sealed = await seal(password);
+    other(id);
+    change(id, { password: sealed, first: true, ...fresh, signedOutAt: Date.now() + 1 });
+    return { name, email, password };
+  }
+  function setRole(id, role) { other(id); change(id, { role: staffRole(role) }); }
+  function removePerson(id) { other(id); const account = store.account(); store.save({ ...account, people: account.people.filter(person => person.id !== id) }); }
+  const people = () => (store.account()?.people ?? []).map(({ id, name, email, role, first }) => ({ id, name, email, role, first: Boolean(first) }));
+
+  // Empty when allowed, otherwise the reason. Without an account everyone can do everything, as before.
+  function refusal(action) {
+    if (!store.account()) return '';
+    const role = session()?.role;
+    if (role === 'Owner') return '';
+    if (OWNER.includes(action)) return 'Only the owner can do this.';
+    if (APPROVE.includes(action) && role !== 'Manager') return 'Only the owner or a manager can approve this.';
+    return role ? '' : 'Sign in again to do this.';
+  }
+  const who = () => session()?.name ?? '';
+
+  const pub = { create, signIn, choose, recover, signOut, session: () => { const found = session(); return found && { id: found.id, name: found.name, email: found.email, role: found.role }; }, makePassword, skipped: store.skipped, exists: () => Boolean(store.account()), addPerson, resetPerson, setRole, removePerson, people, refusal, who, APPROVE, OWNER };
+  if (!page) { globalThis.ClarionAccount = Object.freeze(pub); return; }
 
   /* ---------- the page ---------- */
   const locked = () => !session() && !(store.skipped() && !store.account());
@@ -125,17 +211,19 @@
     ${making ? `<p class="account-hint" id="account-hint">At least ${SHORTEST} characters.</p>` : ''}</div>`;
   const keep = '<label class="account-keep"><input type="checkbox" name="keep"><span>Keep me signed in on this computer</span></label>';
   const views = {
-    create: { title: 'Create your account', intro: 'One account opens Clarion on this computer.', button: 'Create account', busy: 'Creating account',
+    create: { title: 'Create your account', intro: 'You are the owner. You can add your staff once you are in.', button: 'Create account', busy: 'Creating account',
       body: () => `<div class="account-pair">${field('name', 'Your name', 'text', 'name', 'required')}${field('business', 'Business name <i>optional</i>', 'text', 'organization')}</div>${field('email', 'Email', 'email', 'username', 'required inputmode="email" autocapitalize="none" spellcheck="false"')}${secret('Password', 'new-password', true)}${keep}`,
       foot: '<button type="button" class="account-link" data-account="skip">Use Clarion without an account</button>' },
     signin: { title: 'Sign in', intro: 'Welcome back. Your records are on this computer.', button: 'Sign in', busy: 'Signing in',
       body: () => `${field('email', 'Email', 'email', 'username', 'required inputmode="email" autocapitalize="none" spellcheck="false"')}${secret('Password', 'current-password', false)}${keep}`, foot: '' },
-    recover: { title: 'Set a new password', intro: 'Use the recovery code you saved when you created the account.', button: 'Save and sign in', busy: 'Saving password',
+    recover: { title: 'Set a new password', intro: 'Owners: use the recovery code you saved. Staff and managers: ask the owner for a new first password.', button: 'Save and sign in', busy: 'Saving password',
       body: () => `${field('email', 'Email', 'email', 'username', 'required inputmode="email" autocapitalize="none" spellcheck="false"')}${field('code', 'Recovery code', 'text', 'off', 'required placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" autocapitalize="characters" spellcheck="false" class="account-mono"')}${secret('New password', 'new-password', true)}${keep}`,
-      foot: '<button type="button" class="account-link" data-account="signin">Back to sign in</button>' }
+      foot: '<button type="button" class="account-link" data-account="signin">Back to sign in</button>' },
+    first: { title: 'Choose your password', intro: 'The owner gave you a first password. Now set one that only you know.', button: 'Save and open Clarion', busy: 'Saving password',
+      body: () => `<input type="hidden" name="email">${secret('New password', 'new-password', true)}${keep}`, foot: '<button type="button" class="account-link" data-account="signin">Back to sign in</button>' }
   };
 
-  let screen, view, codeShown = '';
+  let screen, view, codeShown = '', firstPassword = '';
   const at = selector => screen.querySelector(selector);
   const say = (text, good = false) => { const line = at('.account-message'); line.textContent = text; line.classList.toggle('is-good', good); };
   async function copy(text, button) {
@@ -171,8 +259,10 @@
     button.disabled = true;
     button.textContent = views[chosen].busy;
     try {
-      const code = await { create, signin: signIn, recover }[chosen](values);
-      if (code) drawCode(code); else open();
+      if (chosen === 'first') values.current = firstPassword;
+      const next = await { create, signin: signIn, recover, first: choose }[chosen](values);
+      if (next === 'first') { firstPassword = values.password; draw('first'); }
+      else if (next) drawCode(next); else open();
     } catch (error) {
       button.disabled = false;
       button.textContent = views[chosen].button;
@@ -202,12 +292,13 @@
   }
 
   function open() {
-    codeShown = '';
+    codeShown = firstPassword = '';
     screen.remove();
     screen = null;
     delete page.dataset.account;
     document.querySelector('.layout').inert = false;
-    who();
+    showWho();
+    redraw();
     document.getElementById('main')?.focus({ preventScroll: true });
   }
   function lock() {
@@ -224,22 +315,95 @@
   }
 
   // The name and the sign-out button, above the note at the foot of the menu.
-  function who() {
+  function showWho() {
     document.querySelector('.account-who')?.remove();
     const account = session(), row = document.createElement('div');
     row.className = 'account-who';
     row.innerHTML = `<div><strong></strong><small></small></div><button type="button" class="button button-outline button-small">${account ? 'Sign out' : 'Create'}</button>`;
     row.querySelector('strong').textContent = account ? account.name : 'No account';
-    row.querySelector('small').textContent = account ? account.business || account.email : 'Anyone here can open this';
+    row.querySelector('small').textContent = account ? account.role : 'Anyone here can open this';
     row.querySelector('button').addEventListener('click', () => {
       if (account) { signOut(); location.reload(); } else { row.remove(); lock(); }
     });
     document.querySelector('.sidebar-foot').before(row);
   }
 
-  document.addEventListener('DOMContentLoaded', () => { if (locked()) lock(); else who(); });
+  document.addEventListener('DOMContentLoaded', () => { if (locked()) lock(); else showWho(); });
   // The app's own shortcuts, such as Ctrl+K for search, must not open anything over the login page.
   addEventListener('keydown', event => { if (page.dataset.account === 'locked' && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); event.stopImmediatePropagation(); } }, true);
-  // Signing out in one window signs out the others.
-  addEventListener('storage', event => { if (event.key === KEY && page.dataset.account !== 'locked' && locked()) location.reload(); });
+  // Signing out, or a change by the owner, reaches the other windows too.
+  addEventListener('storage', event => {
+    if (event.key !== KEY || page.dataset.account === 'locked') return;
+    if (locked()) location.reload(); else { showWho(); redraw(); }
+  });
+
+  /* ---------- the People page ---------- */
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, letter => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[letter]);
+  const team = { given: null, removing: '', error: '', notice: '' };
+  let redraw = () => {};
+  function renderPeople() {
+    const me = session(), list = people(), head = '<div class="business-head"><div><h1>People and roles</h1><p>Each person signs in with their own email, so you can see who did what.</p></div></div>';
+    if (!me) return `<div class="business-view people-page">${head}<section class="panel business-panel"><div class="business-body"><p>Create the owner account first. Then you can add your staff here.</p><button type="button" class="button button-dark" data-people="create">Create owner account</button></div></section></div>`;
+    const boss = me.role === 'Owner';
+    const row = person => `<li class="people-row"><div class="people-name"><strong>${esc(person.name)}${person.id === me.id ? ' (you)' : ''}</strong><small>${esc(person.email)}${person.first ? ' · Has not signed in yet' : ''}</small></div>
+      ${boss && person.role !== 'Owner' ? `<label><span class="sr-only">Role for ${esc(person.name)}</span><select data-people="role" data-id="${esc(person.id)}">${['Manager', 'Staff'].map(role => `<option${role === person.role ? ' selected' : ''}>${role}</option>`).join('')}</select></label>
+      <button type="button" class="button button-outline button-small" data-people="reset" data-id="${esc(person.id)}" aria-label="New password for ${esc(person.name)}">New password</button><button type="button" class="button button-outline button-small" data-people="remove" data-id="${esc(person.id)}" aria-label="Remove ${esc(person.name)}">Remove</button>` : `<span class="badge">${esc(person.role)}</span>`}
+      ${team.removing === person.id ? `<div class="people-confirm"><p>Remove ${esc(person.name)}? They will not be able to sign in. Their past approvals stay in the records.</p><button type="button" class="button button-dark button-small" data-people="remove-yes" data-id="${esc(person.id)}">Remove</button> <button type="button" class="button button-outline button-small" data-people="remove-no">Keep</button></div>` : ''}</li>`;
+    return `<div class="business-view people-page">${head}
+      ${team.error ? `<div class="business-notice warn"><p role="alert">${esc(team.error)}</p></div>` : ''}${team.notice ? `<div class="business-notice"><p role="status">${esc(team.notice)}</p></div>` : ''}
+      ${boss && team.given ? `<section class="panel business-panel people-given"><div class="panel-heading"><h2>First password for ${esc(team.given.name)}</h2></div><div class="business-body"><p>Give these to ${esc(team.given.name)}. The password is shown only now, and they choose their own when they sign in.</p>
+        <dl><dt>Email</dt><dd>${esc(team.given.email)}</dd><dt>First password</dt><dd class="account-mono" id="people-password">${esc(team.given.password)}</dd></dl><button type="button" class="button button-dark button-small" data-people="copy">Copy both</button> <button type="button" class="button button-outline button-small" data-people="done">Done</button></div></section>` : ''}
+      <section class="panel business-panel"><div class="panel-heading"><h2>People</h2></div><ul class="people-list">${list.map(row).join('')}</ul></section>
+      ${boss ? `<section class="panel business-panel"><div class="panel-heading"><h2>Add a person</h2></div><div class="business-body"><form class="people-form" novalidate><label>Name<input name="name" maxlength="80" autocomplete="off" required></label><label>Email<input name="email" type="email" maxlength="254" autocomplete="off" required></label><label>Role<select name="role"><option>Staff</option><option>Manager</option></select></label><button class="button button-dark">Add person</button></form></div></section>` : ''}
+      <section class="panel business-panel"><div class="panel-heading"><h2>What each role can do</h2></div><ul class="people-list">${Object.entries(ROLES).map(([role, text]) => `<li class="people-row"><div class="people-name"><strong>${role}</strong><small>${text}</small></div></li>`).join('')}</ul></section></div>`;
+  }
+  async function teamDo(work, notice = '') {
+    Object.assign(team, { error: '', notice: '', removing: '' });
+    try { const given = await work(); if (given?.password) team.given = given; team.notice = notice; }
+    catch (error) { team.error = error.message; }
+    redraw();
+  }
+  document.addEventListener('click', event => {
+    const button = event.target.closest?.('button[data-people]');
+    if (!button) return;
+    const { people: action, id } = button.dataset;
+    if (action === 'create') lock();
+    else if (action === 'reset') { button.disabled = true; void teamDo(() => resetPerson(id)); }
+    else if (action === 'remove') { Object.assign(team, { removing: id, error: '', notice: '' }); redraw(); }
+    else if (action === 'remove-no') { team.removing = ''; redraw(); }
+    else if (action === 'remove-yes') void teamDo(() => { if (team.given?.email === people().find(person => person.id === id)?.email) team.given = null; removePerson(id); }, 'Person removed.');
+    else if (action === 'done') { team.given = null; redraw(); }
+    else if (action === 'copy') navigator.clipboard.writeText(`Clarion sign-in\nEmail: ${team.given.email}\nFirst password: ${team.given.password}`).then(() => { button.textContent = 'Copied'; }, () => { team.error = 'Copying is blocked here. Select the text and copy it yourself.'; redraw(); });
+  });
+  document.addEventListener('change', event => {
+    if (event.target.dataset?.people === 'role') void teamDo(() => setRole(event.target.dataset.id, event.target.value), 'Role changed.');
+  });
+  document.addEventListener('submit', event => {
+    const form = event.target.closest?.('.people-form');
+    if (!form) return;
+    event.preventDefault();
+    const button = form.querySelector('button'), values = Object.fromEntries(new FormData(form));
+    if (button.disabled) return;
+    button.disabled = true;
+    addPerson(values).then(given => { Object.assign(team, { given, error: '', notice: '', removing: '' }); redraw(); }, error => {
+      button.disabled = false;
+      form.querySelector('.save-error')?.remove();
+      form.insertAdjacentHTML('beforeend', `<p class="account-message save-error" role="alert">${esc(error.message)}</p>`);
+    });
+  });
+
+  // Fits each page to the person: approvals carry the signed-in name, and actions they cannot take are not offered.
+  function fit(root) {
+    const me = session();
+    if (!me) return;
+    for (const form of root.querySelectorAll('form[data-business-form]')) {
+      const reason = refusal(form.dataset.businessForm);
+      if (reason) { form.outerHTML = `<p class="muted-copy role-note">${reason}</p>`; continue; }
+      const box = [...APPROVE, 'decision'].includes(form.dataset.businessForm) && form.elements.author;
+      if (box) { box.value = me.name; box.readOnly = true; }
+    }
+    for (const button of root.querySelectorAll('button[data-business]')) if (refusal(button.dataset.business)) button.remove();
+    if (refusal('backup-restore')) root.querySelector('#backup-file')?.closest('label')?.remove();
+  }
+  globalThis.ClarionAccount = Object.freeze({ ...pub, renderPeople, fit, onChange: draw => { redraw = draw; } });
 })();
