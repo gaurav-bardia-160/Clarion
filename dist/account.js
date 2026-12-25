@@ -153,11 +153,11 @@
   const tidyName = name => String(name ?? '').trim().replace(/\s+/gu, ' ').slice(0, 80);
   function checkPassword(password, person = {}) {
     const text = String(password ?? ''), low = text.toLowerCase();
-    if (text.length < SHORTEST) throw new Error(`Use at least ${SHORTEST} characters, or let Clarion make a password.`);
+    if (text.length < SHORTEST) throw new Error(`Use at least ${SHORTEST} characters, or let Clarion suggest one.`);
     if (text.length > 200) throw new Error('Use a password of 200 characters or fewer.');
     const known = [tidyEmail(person.email).split('@')[0], ...tidyName(person.name).toLowerCase().split(' ')].filter(word => word.length >= 4);
     if (new Set(low).size < 5 || /^(password|passw0rd|clarion|qwerty|asdfgh|abc123|abcdef|letmein|welcome|admin|iloveyou|0?12345|98765)[a-z0-9]{0,6}[^a-z]{0,6}$/.test(low) || /^\d+$/.test(low)
-      || known.some(word => low.includes(word) && low.replace(word, '').length < 6)) throw new Error('This password is easy to guess. Use a few unrelated words, or let Clarion make one.');
+      || known.some(word => low.includes(word) && low.replace(word, '').length < 6)) throw new Error('This password is easy to guess. Use a few unrelated words, or let Clarion suggest one.');
   }
 
   // What each role may do. The checks in business.js use this list too, so hiding a button is never the only guard.
@@ -377,19 +377,27 @@
   if (session()) recordKey = unhex(opened().key);
   if (locked()) page.dataset.account = 'locked';
 
+  // Browsers put their own password pop-up on password boxes and ignore requests not to. A text box with hidden letters does not get it.
+  // Where the letters cannot be hidden this way, an ordinary password box is used.
+  const hides = globalThis.CSS?.supports?.('-webkit-text-security', 'disc') ?? false;
+  const secretBox = complete => hides ? 'type="text" class="account-masked" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true"' : `type="password" autocomplete="${complete}"`;
+  const isHidden = input => hides ? input.classList.contains('account-masked') : input.type === 'password';
+  const setHidden = (input, on) => { if (hides) input.classList.toggle('account-masked', on); else input.type = on ? 'password' : 'text'; };
+  for (const kind of ['copy', 'cut']) document.addEventListener(kind, event => { if (event.target.classList?.contains('account-masked')) event.preventDefault(); });
+
   const field = (id, label, type, complete, extra = '') => `<label class="account-field" for="account-${id}"><span>${label}</span><input id="account-${id}" name="${id}" type="${type}" autocomplete="${complete}" maxlength="254" ${extra}></label>`;
-  const secret = (label, complete, making) => `<div class="account-field"><div class="account-label"><label for="account-password">${label}</label>${making ? '<button type="button" class="account-link" data-account="make">Make one for me</button>' : '<button type="button" class="account-link" data-account="recover">Forgot password?</button>'}</div>
-    <div class="account-secret"><input id="account-password" name="password" type="password" autocomplete="${complete}" maxlength="200" spellcheck="false" autocapitalize="none" required${making ? ' aria-describedby="account-hint"' : ''}><button type="button" data-account="show" aria-pressed="false" aria-label="Show password">Show</button></div>
+  const secret = (label, complete, making) => `<div class="account-field"><div class="account-label"><label for="account-password">${label}</label>${making ? '<button type="button" class="account-link" data-account="make">Suggest password</button>' : '<button type="button" class="account-link" data-account="recover">Forgot password?</button>'}</div>
+    <div class="account-secret"><input id="account-password" name="password" ${secretBox(complete)} maxlength="200" required${making ? ' aria-describedby="account-hint"' : ''}><button type="button" data-account="show" aria-pressed="false" aria-label="Show password">Show</button></div>
     ${making ? `<p class="account-hint" id="account-hint">At least ${SHORTEST} characters.</p>` : ''}</div>`;
   const keep = '<label class="account-keep"><input type="checkbox" name="keep"><span>Keep me signed in on this computer <i>only if nobody else uses it</i></span></label>';
   const views = {
     create: { title: 'Create your account', intro: 'You are the owner. You can add your staff once you are in.', button: 'Create account', busy: 'Creating account',
-      body: () => `<div class="account-pair">${field('name', 'Your name', 'text', 'name', 'required')}${field('business', 'Business name <i>optional</i>', 'text', 'organization')}</div>${field('email', 'Email', 'email', 'username', 'required inputmode="email" autocapitalize="none" spellcheck="false"')}${secret('Password', 'new-password', true)}${keep}`,
+      body: () => `<div class="account-pair">${field('name', 'Your name', 'text', 'name', 'required')}${field('business', 'Business name <i>optional</i>', 'text', 'organization')}</div>${field('email', 'Email', 'email', 'email', 'required inputmode="email" autocapitalize="none" spellcheck="false"')}${secret('Password', 'new-password', true)}${keep}`,
       foot: '<button type="button" class="account-link" data-account="skip">Use Clarion without an account</button>' },
     signin: { title: 'Sign in', intro: 'Welcome back. Your records are on this computer.', button: 'Sign in', busy: 'Signing in',
-      body: () => `${field('email', 'Email', 'email', 'username', 'required inputmode="email" autocapitalize="none" spellcheck="false"')}${secret('Password', 'current-password', false)}${keep}`, foot: '' },
+      body: () => `${field('email', 'Email', 'email', 'off', 'required inputmode="email" autocapitalize="none" spellcheck="false"')}${secret('Password', 'current-password', false)}${keep}`, foot: '' },
     recover: { title: 'Set a new password', intro: 'Owners: use the recovery code you saved. Staff and managers: ask the owner for a new first password.', button: 'Save and sign in', busy: 'Saving password',
-      body: () => `${field('email', 'Email', 'email', 'username', 'required inputmode="email" autocapitalize="none" spellcheck="false"')}${field('code', 'Recovery code', 'text', 'off', 'required placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" autocapitalize="characters" spellcheck="false" class="account-mono"')}${secret('New password', 'new-password', true)}${keep}`,
+      body: () => `${field('email', 'Email', 'email', 'off', 'required inputmode="email" autocapitalize="none" spellcheck="false"')}${field('code', 'Recovery code', 'text', 'off', 'required placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" autocapitalize="characters" spellcheck="false" class="account-mono"')}${secret('New password', 'new-password', true)}${keep}`,
       foot: '<button type="button" class="account-link" data-account="signin">Back to sign in</button>' },
     first: { title: 'Choose your password', intro: 'The owner gave you a first password. Now set one that only you know.', button: 'Save and open Clarion', busy: 'Saving password',
       body: () => `<input type="hidden" name="email">${secret('New password', 'new-password', true)}${keep}`, foot: '<button type="button" class="account-link" data-account="signin">Back to sign in</button>' }
@@ -448,12 +456,12 @@
     if (event.target.id === 'account-saved') at('[data-account=enter]').disabled = !event.target.checked;
     if (!button) return;
     const action = button.dataset.account, password = at('[name=password]');
-    const show = on => { const toggle = at('[data-account=show]'); password.type = on ? 'text' : 'password'; toggle.textContent = on ? 'Hide' : 'Show'; toggle.setAttribute('aria-pressed', String(on)); toggle.setAttribute('aria-label', on ? 'Hide password' : 'Show password'); };
-    if (action === 'show') show(password.type === 'password');
+    const show = on => { const toggle = at('[data-account=show]'); setHidden(password, !on); toggle.textContent = on ? 'Hide' : 'Show'; toggle.setAttribute('aria-pressed', String(on)); toggle.setAttribute('aria-label', on ? 'Hide password' : 'Show password'); };
+    if (action === 'show') show(isHidden(password));
     else if (action === 'make') {
       password.value = makePassword();
       show(true);
-      button.textContent = 'Make another';
+      button.textContent = 'Suggest another';
       say('');
       at('#account-hint').innerHTML = 'Save this password before you go on. <button type="button" class="account-link" data-account="copy">Copy password</button>';
     } else if (action === 'copy') copy(password.value, button);
@@ -575,13 +583,13 @@
     const me = session(), head = '<div class="business-head"><div><h1>Account</h1><p>Your own login for Clarion on this computer.</p></div></div>';
     if (!me) return `<div class="business-view people-page">${head}<section class="panel business-panel"><div class="business-body"><p>You are using Clarion without an account, so anyone at this computer can open it.</p><button type="button" class="button button-dark" data-people="create">Create owner account</button></div></section></div>`;
     const boss = me.role === 'Owner';
-    const current = id => `<label>Current password<input id="${id}" name="current" type="password" maxlength="200" autocomplete="current-password" required></label>`;
+    const current = id => `<label>Current password<input id="${id}" name="current" ${secretBox('current-password')} maxlength="200" required></label>`;
     const panel = (title, body) => `<section class="panel business-panel" aria-label="${title}"><div class="panel-heading"><h2>${title}</h2></div><div class="business-body">${body}</div></section>`;
     const form = (kind, fields, action) => `<form class="people-form mine-form" data-mine="${kind}" novalidate>${fields}<button class="button button-dark">${action}</button></form>`;
     return `<div class="business-view people-page">${head}${mine.notice ? `<div class="business-notice"><p role="status">${esc(mine.notice)}</p></div>` : ''}
       ${panel('Your details', boss ? form('details', `<label>Name<input name="name" maxlength="80" autocomplete="name" value="${esc(me.name)}" required></label><label>Email<input name="email" type="email" maxlength="254" autocomplete="username" value="${esc(me.email)}" required></label>${current('mine-details')}`, 'Save details')
         : `<dl class="mine-list"><dt>Name</dt><dd>${esc(me.name)}</dd><dt>Email</dt><dd>${esc(me.email)}</dd><dt>Role</dt><dd>${esc(me.role)}</dd></dl><p class="muted-copy">The owner sets your name, email and role.</p>`)}
-      ${panel('Password', form('password', `${current('mine-password')}<label>New password<input name="password" type="password" maxlength="200" autocomplete="new-password" spellcheck="false" required></label>`, 'Change password') + `<p class="muted-copy">At least ${SHORTEST} characters. <button type="button" class="account-link" data-people="make">Make one for me</button></p>`)}
+      ${panel('Password', form('password', `${current('mine-password')}<label>New password<input name="password" ${secretBox('new-password')} maxlength="200" required></label>`, 'Change password') + `<p class="muted-copy">At least ${SHORTEST} characters. <button type="button" class="account-link" data-people="make">Suggest password</button></p>`)}
       ${boss ? panel('Recovery code', mine.code ? `<p>Save this new code. The old one no longer works, and this is shown only now.</p><output class="account-code account-mono">${esc(mine.code)}</output><div class="account-actions"><button type="button" class="button button-dark button-small" data-people="copy-code">Copy code</button> <button type="button" class="button button-outline button-small" data-people="code-done">I have saved it</button></div>`
         : `<p class="muted-copy">The code sets a new password if you forget yours. Make a new one if you lost it or someone else saw it.</p>${form('code', current('mine-code'), 'Make a new code')}`) : ''}
       ${boss ? panel('Automatic lock', `<label class="mine-lock">Lock Clarion when nobody uses it for<select data-people="lock-after">${[[5, '5 minutes'], [15, '15 minutes'], [30, '30 minutes'], [60, '1 hour'], [0, 'Never']].map(([value, label]) => `<option value="${value}"${value === lockAfter() ? ' selected' : ''}>${label}</option>`).join('')}</select></label><p class="muted-copy">This applies to everyone, except in a browser where someone chose to stay signed in.</p>`) : ''}
@@ -618,7 +626,7 @@
     const { people: action, id } = button.dataset;
     if (action === 'create') lock();
     else if (action === 'sign-out') void leave();
-    else if (action === 'make') { const box = document.querySelector('[data-mine=password] [name=password]'); box.type = 'text'; box.value = makePassword(); button.textContent = 'Make another'; }
+    else if (action === 'make') { const box = document.querySelector('[data-mine=password] [name=password]'); setHidden(box, false); box.value = makePassword(); button.textContent = 'Suggest another'; }
     else if (action === 'code-done') { mine.code = ''; redraw(); }
     else if (action === 'copy-code') navigator.clipboard.writeText(mine.code).then(() => { button.textContent = 'Copied'; }, () => { button.textContent = 'Select the code and copy it yourself'; });
     else if (action === 'reset') { button.disabled = true; void teamDo(() => resetPerson(id)); }

@@ -23,9 +23,10 @@
 .account-field input:focus-visible { border-color: var(--accent); outline: 3px solid var(--ring); outline-offset: 0; }
 .account-secret { position: relative; }
 .account-secret input { padding-right: 4.25rem; }
-.account-secret input[type=text], .account-field input.account-mono { font-family: var(--mono); font-size: .9375rem; }
+.account-secret input[type=text]:not(.account-masked), .account-field input.account-mono { font-family: var(--mono); font-size: .9375rem; }
 .account-secret button { position: absolute; inset: .3rem .3rem .3rem auto; padding: 0 .75rem; border: 0; border-radius: 6px; background: none; color: var(--graphite); font: 500 .8125rem var(--font); cursor: pointer; }
 .account-secret button:hover { background: var(--hover); color: var(--ink); }
+.account-masked { -webkit-text-security: disc; }
 .account-hint { margin: 0; color: var(--graphite); font-size: .8125rem; font-weight: 400; }
 .account-link { padding: 0; border: 0; background: none; color: var(--accent); font: 500 .8125rem var(--font); text-decoration: underline; text-decoration-color: var(--accent-rule); text-underline-offset: 3px; cursor: pointer; }
 .account-link:hover { text-decoration-color: currentColor; }

@@ -52,9 +52,20 @@ const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.ex
     await page.getByLabel('Email').fill('Asha@Example.com');
     await button('Create account').click();
     await says('Use at least 10 characters');
-    await button('Make one for me').click();
+    // The browser's own password pop-up appears only on password boxes, so there are none. The letters are still hidden until asked.
+    assert.equal(await page.locator('input[type=password]').count(), 0);
+    const mask = () => password().evaluate(box => getComputedStyle(box).webkitTextSecurity);
+    assert.equal(await mask(), 'disc');
+    await password().selectText();
+    await page.keyboard.press('Control+c');
+    assert.notEqual(await page.evaluate(() => navigator.clipboard.readText().catch(() => '')), 'short', 'Hidden letters cannot be copied.');
+    await button('Show password').click();
+    assert.equal(await mask(), 'none');
+    await button('Hide password').click();
+    assert.equal(await mask(), 'disc');
+    await button('Suggest password').click();
     const first = await password().inputValue();
-    await button('Make another').click();
+    await button('Suggest another').click();
     const secret = await password().inputValue();
     assert.notEqual(first, secret);
     for (const kind of [/[a-z]/, /[A-Z]/, /[0-9]/, /[^a-zA-Z0-9]/]) assert.match(secret, kind);
@@ -154,7 +165,7 @@ const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.ex
     await page.getByText('Details saved.').waitFor();
     await page.locator('.account-who').getByText('Asha R', { exact: true }).waitFor();
     await mine('password').locator('[name=current]').fill('maple bridge 604');
-    await button('Make one for me').click();
+    await button('Suggest password').click();
     const made = await mine('password').locator('[name=password]').inputValue();
     assert.equal(made.length, 16);
     await mine('password').locator('button').click();
