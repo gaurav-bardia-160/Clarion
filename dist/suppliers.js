@@ -34,7 +34,7 @@
         const at = core.date(receipt.fields.date);
         return at === null || at >= quoted;
       });
-      const confirmed = relevant.filter(receipt => !core.missing('receipt', receipt.fields).length && core.integer(receipt.fields.accepted) > 0)
+      const confirmed = relevant.filter(receipt => !core.missing('receipt', receipt.fields).length && core.quantity(receipt.fields.accepted) > 0)
         .sort((a, b) => core.date(a.fields.date) - core.date(b.fields.date));
       const first = confirmed[0], actual = first ? core.date(first.fields.date) : null;
       const bad = relevant.some(receipt => core.missing('receipt', receipt.fields).length);
@@ -61,14 +61,16 @@
     return new Map([...group(file.records, key)].map(([seller, records]) => {
       const rows = receiptsBySupplier.get(seller) ?? [];
       const valid = records.filter(row => row.type === 'receipt' && !core.missing('receipt', row.fields).length);
-      const accepted = valid.reduce((sum, row) => sum + core.integer(row.fields.accepted), 0);
-      const rejected = valid.reduce((sum, row) => sum + core.integer(row.fields.rejected || '0'), 0);
+      // Kilograms and boxes cannot be added up, so a supplier with both shows no total.
+      const mixed = core.mixedUnits(...valid.flatMap(row => [row.fields.accepted, row.fields.rejected]));
+      const total = field => mixed ? null : Math.round(valid.reduce((sum, row) => sum + (core.quantity(row.fields[field] || '0') ?? 0), 0) * 1000) / 1000;
+      const accepted = total('accepted'), rejected = total('rejected');
       const groups = group(reviews.get(seller) ?? [], item => item.kind);
       const repeated = [...groups.values()].filter(entries => entries.length > 1)
         .map(entries => ({ title: entries.at(-1).title, total: entries.length })).sort((a, b) => b.total - a.total);
       const name = records[0].fields.supplier;
-      return [seller, { seller, name, records, accepted: Number.isSafeInteger(accepted) && valid.length ? accepted : null,
-        rejected: Number.isSafeInteger(rejected) && valid.length ? rejected : null, receivingGaps: rows.filter(row => row.unmatched > 0),
+      return [seller, { seller, name, records, accepted: Number.isFinite(accepted) && valid.length ? accepted : null,
+        rejected: Number.isFinite(rejected) && valid.length ? rejected : null, receivingGaps: rows.filter(row => row.unmatched > 0),
         findings: findings.get(seller) ?? [], repeated, deliveries: deliveryEvents(file, records, today, liveOrders) }];
     }));
   }

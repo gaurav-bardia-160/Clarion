@@ -94,6 +94,7 @@ internal static class Relay
         private static readonly byte[] Missing = Encoding.UTF8.GetBytes("Page not found.");
         private readonly Dictionary<string, byte[]> assets;
         private readonly TcpListener listener;
+        private volatile bool closing;
 
         public LocalWorkspace()
         {
@@ -135,8 +136,9 @@ internal static class Relay
                     var client = listener.AcceptTcpClient();
                     ThreadPool.QueueUserWorkItem(ignored => Serve(client));
                 }
-                catch (SocketException) { return; }
-                catch (ObjectDisposedException) { return; }
+                // A visitor that hangs up while it is being accepted must not stop the app from answering the next one.
+                catch (SocketException) { if (closing) return; Thread.Sleep(50); }
+                catch (InvalidOperationException) { return; }
             }
         }
 
@@ -174,7 +176,10 @@ internal static class Relay
                         if (first[0] == "GET") stream.Write(body, 0, body.Length);
                     }
                 }
+                // The browser may drop the connection at any point. An error left uncaught on this thread would close the app.
                 catch (IOException) { }
+                catch (SocketException) { }
+                catch (InvalidOperationException) { }
                 catch (ArgumentException) { }
                 catch (UriFormatException) { }
             }
@@ -201,6 +206,7 @@ internal static class Relay
 
         public void Dispose()
         {
+            closing = true;
             listener.Stop();
         }
     }

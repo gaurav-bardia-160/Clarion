@@ -89,6 +89,15 @@ for (const bad of [null, [], {}, answer('drop', 'drop', 'drop'), answer('drop', 
   assert.equal(recap.build(later, { date: today, scope: 'week', today }).stale, true);
   assert.doesNotMatch(recap.message(recap.build(later, { date: today, scope: 'week', today })), /Offline AI/, 'an outdated summary is not sent');
 
+  // Changed and removed words do not stay behind in a summary, not even one that was still being written.
+  const stopped = kept.dayEvents.find(item => item.title === 'Machine 2 stopped');
+  const signedBy = { author: 'Ravi Mehta' };
+  const removed = recap.remove(kept, stopped.id, stopped.revision, signedBy);
+  assert.deepEqual(removed.daySummaries, []);
+  assert.throws(() => recap.keep(removed, summary), /events changed/);
+  const edited = recap.save(kept, { ...stopped, ...signedBy, title: 'Machine 3 stopped' }, { id: stopped.id, revision: stopped.revision, today });
+  assert.doesNotMatch(JSON.stringify(edited), /Machine 2 stopped/);
+
   await assert.rejects(recap.summarise(full, server('', [])), /not running/);
   await assert.rejects(recap.summarise(full, async () => { throw new Error('offline'); }), /not running/);
   await assert.rejects(recap.summarise(full, server('not json')), /usable answer/);

@@ -79,7 +79,7 @@
   const pct = value => value === null || value === undefined ? '<span class="cell-none">No data</span>' : `${Math.round(value)}%`;
   const num = (esc, text) => `<span class="num">${esc(text)}</span>`;
   const cell = (esc, text) => /^[+−-]?₹|^\d+(\.\d+)?%$/.test(String(text)) ? num(esc, text) : esc(text);
-  const signed = value => `${value > 0 ? '+' : value < 0 ? '−' : ''}${fmt(Math.abs(value))}`;
+  const signed = (value, currency) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${fmt(Math.abs(value), currency)}`;
 
   function moneyCells(ui, m) {
     const { esc } = ui;
@@ -194,18 +194,18 @@
     const data = insights.prices(file);
     if (!data.billed.length && !data.spreads.length) return '';
     const plans = insights.savings(file);
-    const billedRows = data.billed.filter(row => row.quoted !== null).map(row => [esc(row.invoice.label), esc(row.sku), esc(row.supplier ?? ''), num(esc, fmt(row.quoted)), num(esc, fmt(row.subtotal)),
-      `${num(esc, signed(row.diff))} ${row.diff > 0 ? badge(`+${row.pct.toFixed(1)}%`, 'amber') : badge(row.diff < 0 ? `−${Math.abs(row.pct).toFixed(1)}%` : 'Matches', 'green')}`]);
+    const billedRows = data.billed.filter(row => row.quoted !== null).map(row => [esc(row.invoice.label), esc(row.sku), esc(row.supplier ?? ''), num(esc, fmt(row.quoted, row.currency)), num(esc, fmt(row.subtotal, row.currency)),
+      `${num(esc, signed(row.diff, row.currency))} ${row.diff > 0 ? badge(`+${row.pct.toFixed(1)}%`, 'amber') : badge(row.diff < 0 ? `−${Math.abs(row.pct).toFixed(1)}%` : 'Matches', 'green')}`]);
     const spread = data.spreads.map(item => {
       const max = Math.max(...item.quotes.map(row => row.unit));
       const plan = plans.find(entry => core.ref(entry.order.fields.sku) === core.ref(item.sku));
       return `<div class="price-item"><div class="price-item-head"><h3>${esc(item.sku)}</h3><p>${item.quotes.length > 1 ? `${Math.round(item.spread)}% between lowest and highest quote` : 'One quote recorded'}</p></div>
         <ul class="price-bars">${item.quotes.map(row => `<li class="${row === item.low && item.quotes.length > 1 ? 'is-low' : ''}"><span class="price-supplier">${esc(row.supplier)}${row === item.low && item.quotes.length > 1 ? ` ${badge('Lowest', 'green')}` : ''}${row.blocked ? ` ${badge('Spec mismatch', 'amber')}` : ''}</span>
           <span class="price-bar" aria-hidden="true"><i style="width:${max ? Math.max(4, row.unit / max * 100) : 0}%"></i></span><span class="price-value">${esc(fmt(row.unit, row.currency))}${row.fees ? `<small> + ${esc(fmt(row.fees, row.currency))} fees</small>` : ''}</span></li>`).join('')}</ul>
-        ${plan ? `<p class="price-plan">For ${esc(plan.order.label)}, buying ${esc(plan.best.allocations.map((row, index) => `${row.units}${index ? '' : ' units'} from ${row.quote.fields.supplier}`).join(' and '))} costs ${esc(fmt(plan.best.cost.cents))}. That saves ${esc(fmt(plan.cents))} against ordering all from ${esc(plan.single.allocations[0].quote.fields.supplier)}.</p>` : ''}</div>`;
+        ${plan ? `<p class="price-plan">For ${esc(plan.order.label)}, buying ${esc(plan.best.allocations.map((row, index) => `${row.units}${index ? '' : ' units'} from ${row.quote.fields.supplier}`).join(' and '))} costs ${esc(fmt(plan.best.cost.cents, plan.currency))}. That saves ${esc(fmt(plan.cents, plan.currency))} against ordering all from ${esc(plan.single.allocations[0].quote.fields.supplier)}.</p>` : ''}</div>`;
     }).join('');
-    const marginRows = data.margins.map(row => [esc(`${row.order.label} ${row.order.fields.sku}`), esc(row.order.fields.customer ?? ''), num(esc, fmt(row.sell)), num(esc, fmt(row.cost)),
-      `${num(esc, fmt(row.margin))} ${row.pct < 0 ? badge('Loss', 'amber') : row.pct < 20 ? badge(`${Math.round(row.pct)}%`, 'amber') : badge(`${Math.round(row.pct)}%`, 'muted')}`, `<small>${esc(row.basis)}</small>`]);
+    const marginRows = data.margins.map(row => [esc(`${row.order.label} ${row.order.fields.sku}`), esc(row.order.fields.customer ?? ''), num(esc, fmt(row.sell, row.currency)), num(esc, fmt(row.cost, row.currency)),
+      `${num(esc, fmt(row.margin, row.currency))} ${row.pct < 0 ? badge('Loss', 'amber') : row.pct < 20 ? badge(`${Math.round(row.pct)}%`, 'amber') : badge(`${Math.round(row.pct)}%`, 'muted')}`, `<small>${esc(row.basis)}</small>`]);
     return `<h2 class="section-title" id="price-watch">Price and margin watch</h2><section class="panel business-panel"><div class="panel-heading"><h2>Billed against the quote</h2></div><div class="business-body">
       ${billedRows.length ? table(esc, ['Invoice', 'Item', 'Supplier', 'Quoted', 'Billed', 'Difference'], billedRows) : '<p class="muted-copy">No invoice line refers to a saved quote yet.</p>'}
       <p class="muted-copy">Quoted cost includes the quote's stated fees. Billed amounts are before tax.</p></div></section>
@@ -405,7 +405,7 @@
     const top = m.open.filter(entry => entry.certainty !== 'Possible')[0];
     if (top) steps.push(`${top.issue.title} on ${[...new Set(top.records.map(record => record.label))].slice(0, 3).join(', ')} (${fmt(top.cents, top.currency)}). ${top.issue.action}`);
     const plan = m.savings[0];
-    if (plan) steps.push(`Split ${plan.order.label} between ${plan.best.allocations.map(row => `${row.quote.fields.supplier} (${row.units})`).join(' and ')} to save ${fmt(plan.cents)}.`);
+    if (plan) steps.push(`Split ${plan.order.label} between ${plan.best.allocations.map(row => `${row.quote.fields.supplier} (${row.units})`).join(' and ')} to save ${fmt(plan.cents, plan.currency)}.`);
     const missing = result?.results.filter(item => item.status === 'missing' && item.booksTax > 0).sort((a, b) => b.booksTax - a.booksTax)[0];
     if (missing) steps.push(`Ask ${missing.record.fields.supplier} to file ${missing.record.label} in GSTR-1. ${fmt(missing.booksTax)} of input tax credit depends on it.`);
     const claimable = (result?.extra ?? []).filter(item => item.row.itcAvailable !== false && !item.row.reverseCharge);
@@ -437,8 +437,8 @@
     const name = profileOf(ctx).businessName;
     const decisions = m.open.slice(0, 5).map(entry => [esc(entry.issue.title), esc(entry.issue.supplier || 'Internal'), num(esc, fmt(entry.cents, entry.currency)), esc(entry.issue.action)]);
     const suppliers = card.rows.filter(row => row.score !== null).map(row => [esc(row.name), `<span class="num">${row.score}</span> ${badge(row.grade, row.grade === 'Reliable' ? 'green' : 'amber')}`, esc(row.reasons[0] ?? 'No problems recorded'), num(esc, fmt(row.spend))]);
-    const over = prices.billed.filter(row => row.diff > 0).slice(0, 3).map(row => [esc(row.invoice.label), esc(row.sku), num(esc, signed(row.diff)), num(esc, `+${row.pct.toFixed(1)}%`)]);
-    const thin = prices.margins.slice(0, 3).map(row => [esc(`${row.order.label} ${row.order.fields.sku}`), esc(row.order.fields.customer ?? ''), num(esc, `${Math.round(row.pct)}%`), num(esc, fmt(row.margin))]);
+    const over = prices.billed.filter(row => row.diff > 0).slice(0, 3).map(row => [esc(row.invoice.label), esc(row.sku), num(esc, signed(row.diff, row.currency)), num(esc, `+${row.pct.toFixed(1)}%`)]);
+    const thin = prices.margins.slice(0, 3).map(row => [esc(`${row.order.label} ${row.order.fields.sku}`), esc(row.order.fields.customer ?? ''), num(esc, `${Math.round(row.pct)}%`), num(esc, fmt(row.margin, row.currency))]);
     return `<div class="report">${ui.headline('Owner report', `${name ? `${esc(name)}, ` : ''}prepared ${esc(day(today()))}`)}
       <div class="report-actions">${button('Print or save as PDF', 'g-print', '', true)}${button('Send summary on WhatsApp', 'g-report-whatsapp')}</div>
       <section class="report-section"><h2>Money</h2>${moneyCells(ui, m)}</section>

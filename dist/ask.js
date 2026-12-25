@@ -124,7 +124,7 @@
         title: `${rows.length} ${rows.length === 1 ? 'invoice needs' : 'invoices need'} a payment decision`,
         text: 'Open Invoice verification to compare each invoice with its quote, receipt and payments before approving.',
         head: ['Invoice', 'Supplier', 'Total', 'Status'],
-        rows: rows.map(row => [row.invoice.label, row.invoice.fields.supplier, row.invoice.fields.total ? fmt(core.amount(row.invoice.fields.total)) : '', row.status]),
+        rows: rows.map(row => [row.invoice.label, row.invoice.fields.supplier, row.invoice.fields.total ? fmt(core.amount(row.invoice.fields.total), core.currencyOf(row.invoice.fields)) : '', row.status]),
         links: [['Invoice verification', 'verification']]
       } : { title: 'No invoices are waiting', text: 'Every invoice has an approval that matches its current evidence.', links: [['Invoice verification', 'verification']] };
     },
@@ -177,7 +177,7 @@
         const plan = insights.savings(file).find(entry => core.ref(entry.order.fields.sku) === core.ref(sku));
         return {
           title: `${item.low.supplier} has the lowest ${item.low !== item.lowest ? 'compliant ' : ''}quote for ${item.sku}: ${fmt(item.low.unit, item.low.currency)} a unit`,
-          text: `${item.low !== item.lowest ? `${item.lowest.supplier} quotes less at ${fmt(item.lowest.unit, item.lowest.currency)}, but its quote does not match the approved specification. ` : ''}${item.quotes.length > 1 ? `Quotes range ${Math.round(item.spread)}% from lowest to highest.` : 'Only one quote is recorded.'}${plan ? ` For ${plan.order.label}, splitting between ${plan.best.allocations.map(row => row.quote.fields.supplier).join(' and ')} costs ${fmt(plan.best.cost.cents)} and saves ${fmt(plan.cents)} against the best single supplier.` : ''}`,
+          text: `${item.low !== item.lowest ? `${item.lowest.supplier} quotes less at ${fmt(item.lowest.unit, item.lowest.currency)}, but its quote does not match the approved specification. ` : ''}${item.quotes.length > 1 ? `Quotes range ${Math.round(item.spread)}% from lowest to highest.` : 'Only one quote is recorded.'}${plan ? ` For ${plan.order.label}, splitting between ${plan.best.allocations.map(row => row.quote.fields.supplier).join(' and ')} costs ${fmt(plan.best.cost.cents, plan.currency)} and saves ${fmt(plan.cents, plan.currency)} against the best single supplier.` : ''}`,
           head: ['Supplier', 'Unit price', 'Fees', 'Available'], rows: item.quotes.map(row => [`${row.supplier}${row.blocked ? ' (specification mismatch)' : ''}`, fmt(row.unit, row.currency), fmt(row.fees, row.currency), row.available ?? 'Not stated']),
           links: [['Price and margin watch', 'planning']]
         };
@@ -187,7 +187,7 @@
         title: over.length ? `${over.length} ${over.length === 1 ? 'invoice line is' : 'invoice lines are'} billed above the quote` : 'Billed prices match the quotes',
         text: `${data.spreads.filter(item => item.quotes.length > 1).length} items have competing quotes. Ask about an item code to see its cheapest supplier.`,
         head: ['Invoice', 'Item', 'Quoted', 'Billed', 'Difference'],
-        rows: data.billed.filter(row => row.quoted !== null).map(row => [row.invoice.label, row.sku, fmt(row.quoted), fmt(row.subtotal), `${row.diff > 0 ? '+' : ''}${fmt(row.diff)}`]),
+        rows: data.billed.filter(row => row.quoted !== null).map(row => [row.invoice.label, row.sku, fmt(row.quoted, row.currency), fmt(row.subtotal, row.currency), `${row.diff > 0 ? '+' : ''}${fmt(row.diff, row.currency)}`]),
         links: [['Price and margin watch', 'planning']]
       };
     },
@@ -197,9 +197,9 @@
       const low = margins[0];
       return {
         title: `${low.order.label} ${low.order.fields.sku} has the lowest margin: ${Math.round(low.pct)}%`,
-        text: `Selling price ${fmt(low.sell)} against a cost of ${fmt(low.cost)}. Cost basis: ${low.basis}.`,
+        text: `Selling price ${fmt(low.sell, low.currency)} against a cost of ${fmt(low.cost, low.currency)}. Cost basis: ${low.basis}.`,
         head: ['Order', 'Customer', 'Sales value', 'Cost', 'Margin'],
-        rows: margins.map(row => [`${row.order.label} ${row.order.fields.sku}`, row.order.fields.customer || '', fmt(row.sell), fmt(row.cost), `${Math.round(row.pct)}%`]),
+        rows: margins.map(row => [`${row.order.label} ${row.order.fields.sku}`, row.order.fields.customer || '', fmt(row.sell, row.currency), fmt(row.cost, row.currency), `${Math.round(row.pct)}%`]),
         links: [['Price and margin watch', 'planning']]
       };
     },
@@ -243,8 +243,8 @@
     const m = insights.money(file, { gst: context.gst });
     const card = insights.scorecard(file, { gst: context.gst });
     return {
-      currency: m.currency, caught: fmt(m.caught), protected: fmt(m.protected), atRisk: fmt(m.atRisk), savings: fmt(m.savingsTotal),
-      openFindings: m.open.slice(0, 8).map(entry => ({ title: entry.issue.title, supplier: entry.issue.supplier, amount: fmt(entry.cents), action: entry.issue.action })),
+      currency: m.currency, caught: fmt(m.caught, m.currency), protected: fmt(m.protected, m.currency), atRisk: fmt(m.atRisk, m.currency), savings: fmt(m.savingsTotal, m.currency),
+      openFindings: m.open.slice(0, 8).map(entry => ({ title: entry.issue.title, supplier: entry.issue.supplier, amount: fmt(entry.cents, entry.currency), action: entry.issue.action })),
       suppliers: card.rows.map(row => ({ name: row.name, score: row.score, grade: row.grade, spend: fmt(row.spend), notes: row.reasons.slice(0, 4) })),
       gst: context.gst ? { atRisk: fmt(context.gst.summary.itcAtRisk), unclaimed: fmt(context.gst.summary.itcUnbooked), matched: context.gst.summary.matched, invoices: context.gst.summary.invoices } : null
     };

@@ -134,7 +134,9 @@
     const invoices = file.records.filter(record => record.type === 'invoice');
     const filed = new Map();
     for (const item of options.gst?.results ?? []) filed.set(item.record.id, item.status !== 'missing');
-    const spendTotal = invoices.reduce((total, record) => total + (cents(record.fields.total) ?? 0), 0);
+    // Spend is shown in rupees, so bills in another currency are left out of it.
+    const rupees = record => core.currencyOf(record.fields) === 'INR' ? cents(record.fields.total) ?? 0 : 0;
+    const spendTotal = invoices.reduce((total, record) => total + rupees(record), 0);
     const rows = [];
     for (const [key, profile] of profiles) {
       const reasons = [];
@@ -171,7 +173,7 @@
       const parts = { delivery, quality, billing, compliance };
       const weight = Object.entries(parts).filter(([, value]) => value !== null).reduce((total, [name]) => total + WEIGHTS[name], 0);
       const score = weight ? Math.round(Object.entries(parts).filter(([, value]) => value !== null).reduce((total, [name, value]) => total + WEIGHTS[name] * value, 0) / weight) : null;
-      const spend = own.reduce((total, record) => total + (cents(record.fields.total) ?? 0), 0);
+      const spend = own.reduce((total, record) => total + rupees(record), 0);
       const grade = gradeFor(score);
       rows.push({ key, name: profile.name, score, grade, parts, reasons, advice: advice[grade], spend, share: spendTotal ? spend / spendTotal : 0,
         invoices: own.length, deliveries: deliveries.length, open: (profile.findings ?? []).length });
@@ -188,6 +190,9 @@
     return unit === null ? null : { unit, fees, currency: core.currencyOf(quote.fields) };
   }
 
+  const costOf = (terms, quantity) => core.priceFor(terms.unit, Math.round(quantity * 1000)) + terms.fees;
+  const priceKey = (sku, currency) => `${core.ref(sku)}|${currency}`;
+
   function prices(file) {
     const quotes = file.records.filter(record => record.type === 'quote');
     const orders = file.records.filter(record => record.type === 'order');
@@ -198,13 +203,13 @@
     for (const invoice of file.records.filter(record => record.type === 'invoice')) {
       for (const line of core.invoiceDetails(invoice).rows) {
         const f = line.fields;
-        const quantity = core.integer(f.quantity), subtotal = cents(f.subtotal);
+        const quantity = core.quantity(f.quantity), subtotal = cents(f.subtotal), currency = core.currencyOf(f);
         if (!quantity || subtotal === null || !f.sku) continue;
         const quote = f.quoteId ? findQuote(f.quoteId, f.supplier, f.sku) : null;
         const terms = quote && unitQuote(quote);
-        const quoted = terms ? core.priceFor(terms.unit, quantity * 1000) + terms.fees : null;
-        billed.push({ invoice, orderId: f.orderId ?? '', sku: f.sku, supplier: f.supplier, quantity, subtotal, perUnit: subtotal / quantity, quote, quoted,
-          diff: quoted === null ? null : subtotal - quoted, pct: quoted ? (subtotal - quoted) / quoted * 100 : null, currency: core.currencyOf(f) });
+        const quoted = terms && currency && terms.currency === currency ? costOf(terms, quantity) : null;
+        billed.push({ invoice, orderId: f.orderId ?? '', sku: f.sku, supplier: f.supplier, quantity, billedAs: f.quantity, subtotal, perUnit: subtotal / quantity, quote, quoted,
+          diff: quoted === null ? null : subtotal - quoted, pct: quoted ? (subtotal - quoted) / quoted * 100 : null, currency });
       }
     }
     const { assessed } = base(file);
@@ -213,9 +218,10 @@
     for (const quote of quotes) {
       const terms = unitQuote(quote);
       if (!terms || !quote.fields.sku) continue;
-      const key = core.ref(quote.fields.sku);
+      // Prices in different currencies cannot be ranked against each other.
+      const key = priceKey(quote.fields.sku, terms.currency);
       if (!bySku.has(key)) bySku.set(key, { sku: quote.fields.sku, quotes: [] });
-      bySku.get(key).quotes.push({ quote, supplier: quote.fields.supplier, ...terms, available: core.integer(quote.fields.available), date: quote.fields.date ?? '', blocked: blocked.has(quote.id) });
+      bySku.get(key).quotes.push({ quote, supplier: quote.fields.supplier, ...terms, available: core.quantity(quote.fields.available), date: quote.fields.date ?? '', blocked: blocked.has(quote.id) });
     }
     const spreads = [...bySku.values()].map(item => {
       const sorted = item.quotes.sort((a, b) => a.unit - b.unit);
@@ -227,10 +233,12 @@
     const lineKey = (orderId, sku) => `${core.ref(orderId)}|${core.ref(sku)}`;
     const billedByLine = grouped(billed, item => lineKey(item.orderId, item.sku));
     const margins = orders.map(order => {
-      const quantity = core.integer(order.fields.quantity), unit = core.unitAmount(order.fields.unitPrice);
-      if (!quantity || unit === null) return null;
-      const sell = core.priceFor(unit, quantity * 1000);
+      const quantity = core.quantity(order.fields.quantity), unit = core.unitAmount(order.fields.unitPrice), currency = core.currencyOf(order.fields);
+      if (!quantity || unit === null || !currency) return null;
+      const sell = core.priceFor(unit, Math.round(quantity * 1000));
       const lines = billedByLine.get(lineKey(order.fields.orderId, order.fields.sku)) ?? [];
+      // A cost in another currency or another unit gives no margin.
+      if (lines.some(item => item.currency !== currency) || core.mixedUnits(order.fields.quantity, ...lines.map(item => item.billedAs))) return null;
       let cost = null, basis = '', costQuantity = quantity;
       if (lines.length) {
         const units = lines.reduce((total, item) => total + item.quantity, 0);
@@ -238,17 +246,17 @@
         costQuantity = Math.min(units, quantity);
         cost = Math.round(value / units * quantity);
         basis = `Billed price on ${[...new Set(lines.map(item => item.invoice.label))].join(', ')}`;
-      } else if (plans.has(order.id)) {
+      } else if (plans.get(order.id)?.currency === currency) {
         cost = plans.get(order.id).best.cost.cents; basis = 'Best quote plan';
       } else {
-        const options = (bySku.get(core.ref(order.fields.sku))?.quotes ?? []).filter(item => item.quote.fields.orderId ? core.ref(item.quote.fields.orderId) === core.ref(order.fields.orderId) : true);
+        const options = (bySku.get(priceKey(order.fields.sku, currency))?.quotes ?? []).filter(item => item.quote.fields.orderId ? core.ref(item.quote.fields.orderId) === core.ref(order.fields.orderId) : true);
         const usable = options.filter(item => item.available === null || item.available >= quantity);
-        const pick = (usable.length ? usable : options).map(item => ({ item, total: core.priceFor(item.unit, quantity * 1000) + item.fees })).sort((a, b) => a.total - b.total)[0];
+        const pick = (usable.length ? usable : options).map(item => ({ item, total: costOf(item, quantity) })).sort((a, b) => a.total - b.total)[0];
         if (pick) { cost = pick.total; basis = `Quote ${pick.item.quote.label} (${pick.item.supplier})`; }
       }
       if (cost === null) return null;
       const margin = sell - cost;
-      return { order, quantity, sell, cost, basis, costQuantity, margin, pct: sell ? margin / sell * 100 : null, currency: core.declaredCurrency(order.fields) || 'INR' };
+      return { order, quantity, sell, cost, basis, costQuantity, margin, pct: sell ? margin / sell * 100 : null, currency };
     }).filter(Boolean).sort((a, b) => (a.pct ?? 0) - (b.pct ?? 0));
     return { billed: billed.sort((a, b) => (b.pct ?? -Infinity) - (a.pct ?? -Infinity)), spreads, margins };
   }
@@ -340,14 +348,14 @@
         const billed = total(invoices, 'quantity'), accepted = total(receipts, 'accepted');
         if (billed !== null && accepted !== null) Object.assign(values, { inv: invoices.map(item => item.label).join(', ') || values.inv, billed, accepted, gap: Math.round((billed - accepted) * 1000) / 1000 });
       } else if (issue.kind === 'quote-variance') {
-        const terms = quote && unitQuote(quote), quantity = core.integer(invoice?.fields.quantity), subtotal = cents(invoice?.fields.subtotal);
-        if (terms && quantity && subtotal !== null) Object.assign(values, { billed: fmt(subtotal), quoted: fmt(core.priceFor(terms.unit, quantity * 1000) + terms.fees) });
+        const terms = quote && unitQuote(quote), quantity = core.quantity(invoice?.fields.quantity), subtotal = cents(invoice?.fields.subtotal), currency = invoice && core.currencyOf(invoice.fields);
+        if (terms && quantity && subtotal !== null && currency && terms.currency === currency) Object.assign(values, { billed: fmt(subtotal, currency), quoted: fmt(costOf(terms, quantity), currency) });
       } else if (issue.kind === 'receipt-rejected') {
-        const accepted = core.integer(receipt?.fields.accepted) ?? 0, rejected = core.integer(receipt?.fields.rejected);
-        if (rejected) Object.assign(values, { receipt: receipt.label, rejected, total: accepted + rejected, po: receipt.fields.orderId ?? values.po, sku: receipt.fields.sku ?? values.sku });
+        const accepted = core.quantity(receipt?.fields.accepted) ?? 0, rejected = core.quantity(receipt?.fields.rejected);
+        if (rejected) Object.assign(values, { receipt: receipt.label, rejected, total: Math.round((accepted + rejected) * 1000) / 1000, po: receipt.fields.orderId ?? values.po, sku: receipt.fields.sku ?? values.sku });
       } else if (issue.kind === 'availability') {
-        const need = core.integer(order?.fields.quantity), available = core.integer(quote?.fields.available);
-        if (need && available !== null) Object.assign(values, { need, available, short: need - available });
+        const need = core.quantity(order?.fields.quantity), available = core.quantity(quote?.fields.available);
+        if (need && available !== null) Object.assign(values, { need, available, short: Math.round((need - available) * 1000) / 1000 });
       } else if (issue.kind === 'spec-quote') {
         const match = issue.evidence.map(line => line.match(/^(.+?) on (.+?): approved “(.+?)”, record says “(.+?)”/)).find(Boolean);
         if (match) Object.assign(values, { field: tidyField(match[1]), sku: match[2], approved: match[3], quoted: match[4] });

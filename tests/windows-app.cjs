@@ -4,7 +4,7 @@ const { execFileSync, spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { readdirSync, readFileSync } = require('node:fs');
 const { request } = require('node:http');
-const { createServer } = require('node:net');
+const { connect, createServer } = require('node:net');
 const { join, relative, resolve, sep } = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 
@@ -77,6 +77,20 @@ async function ready(app) {
     assert.equal((await get('/missing.html')).status, 404);
     await assert.rejects(get('/', { host: 'example.com' }), { code: 'ECONNRESET' });
     console.log('Passed HEAD, missing page and foreign host handling.');
+
+    // Browsers drop connections all the time. None of these may close the app or stop it from answering.
+    for (let round = 0; round < 20; round += 1) {
+      await Promise.all(Array.from({ length: 50 }, (_, index) => new Promise(done => {
+        const socket = connect(port, '127.0.0.1');
+        socket.on('error', () => {});
+        socket.on('close', done);
+        socket.on('connect', () => { if (index % 2) socket.write('GET / HTTP/1.1\r\n'); socket.resetAndDestroy(); });
+      })));
+    }
+    await delay(500);
+    assert.equal(app.exitCode, null, 'Dropped connections closed the app.');
+    assert.equal((await get('/')).status, 200);
+    console.log('Passed 1,000 dropped connections.');
 
     assert.equal(await exitCode(start(port)), 0);
     assert.equal((await get('/')).status, 200);

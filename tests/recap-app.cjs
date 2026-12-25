@@ -85,8 +85,9 @@ const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.ex
     await events.getByLabel('Your name (manager or head)').filter({ visible: true }).fill('Ravi Mehta');
     await events.getByRole('button', { name: 'Remove event' }).filter({ visible: true }).click();
     await main.getByText('Event removed.').waitFor();
-    await summary.getByText('Events changed', { exact: true }).waitFor();
-    console.log('Passed recording, the offline fallback, the checked summary, removal and the outdated mark.');
+    await summary.getByText('As recorded', { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => globalThis.RelayMemory.load('work').then(file => JSON.stringify(file.daySummaries).includes('Order desk moved'))), false, 'removed words do not stay in a saved summary');
+    console.log('Passed recording, the offline fallback, the checked summary and removal.');
 
     // Once someone has a PIN, recording needs it.
     await page.goto(`${url}#privacy`);

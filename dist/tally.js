@@ -116,7 +116,7 @@ ${ready.map(item => item.xml).join('\n')}
       }
       const value = cents => cents === null || cents === undefined ? '' : Number(rupees(cents));
       const place = gst.stateOf(f.placeOfSupply) || check.buyer.state;
-      return [isoDate(f.date) || (f.date ?? ''), f.invoiceId ?? '', f.supplier ?? '', check.supplier.value, place ? `${place} ${gst.STATES[Number(place)] ?? ''}`.trim() : '',
+      return [isoDate(f.date) || (f.date ?? ''), f.invoiceId ?? '', f.supplier ?? '', check.supplier.value, place ? `${place} ${gst.STATES[place] ?? ''}`.trim() : '',
         value(core.amount(f.subtotal)), value(cgst ?? 0), value(sgst ?? 0), value(igst ?? 0), value(core.amount(f.cess) ?? 0), value(core.amount(f.tcs) ?? 0), core.currencyOf(f) ?? f.currency ?? '', value(core.amount(f.total)), f.hsn ?? '', f.irn ?? '', statusOf(invoice)];
     });
     return [heading, ...rows];

@@ -115,7 +115,7 @@
     const subtotal = cents(f.subtotal), total = cents(f.total);
     const parts = taxParts(f);
     if (supply === 'intra') {
-      if (parts.split && (parts.igst ?? 0) > 0) add('Tax type', 'warn', `Supplier and buyer are both in ${STATES[Number(supplierState)] ?? supplierState}, so the invoice should charge CGST and SGST, not IGST.`);
+      if (parts.split && (parts.igst ?? 0) > 0) add('Tax type', 'warn', `Supplier and buyer are both in ${STATES[supplierState] ?? supplierState}, so the invoice should charge CGST and SGST, not IGST.`);
       else if (parts.oneSided) add('Tax type', 'warn', `Only ${parts.oneSided} is recorded. A same-state invoice charges CGST and SGST in equal halves, so the other half is missing.`);
       else if (parts.split && parts.cgst !== null && parts.sgst !== null && Math.abs(parts.cgst - parts.sgst) > 100) add('Tax type', 'warn', `CGST ${money(parts.cgst)} and SGST ${money(parts.sgst)} should be equal halves.`);
       else add('Tax type', 'ok', 'Same-state supply: CGST and SGST apply.');

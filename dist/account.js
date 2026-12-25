@@ -166,10 +166,10 @@
     Manager: 'Add and check bills, approve them, set approval rules, record events for the day recap',
     Staff: 'Add and check bills, but not approve them. Read the day recap'
   };
-  const APPROVE = ['approve-quote', 'verify-invoice', 'manager-review', 'draft-invoice-policy', 'publish-invoice-policy', 'approve-spec'];
+  const APPROVE = ['approve-quote', 'verify-invoice', 'manager-review', 'draft-invoice-policy', 'publish-invoice-policy', 'approve-spec', 'plan-review'];
   const RECORD = ['recap-event'];
   // Forms that carry the signed-in person's name.
-  const NAMED = [...APPROVE, ...RECORD, 'decision'];
+  const NAMED = [...APPROVE, ...RECORD, 'decision', 'handover-save', 'handover-ack', 'commitment-save', 'commitment-update', 'guide-save'];
   const OWNER = ['approver-save', 'archive-preview', 'archive-confirm', 'delete-record', 'delete-confirm', 'backup-save', 'backup-sealed', 'backup-unlock', 'backup-restore', 'auto-backup-pick', 'auto-backup-resume', 'auto-backup-off'];
   const LIMIT = 50;
 

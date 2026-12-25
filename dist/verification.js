@@ -141,7 +141,7 @@
         ${report.orders.length > 1 ? `<div class="business-field"><label for="simulate-order-line">Order line to simulate</label><select id="simulate-order-line" name="order">
           ${report.orders.map(item => option(item.id, `${item.label} · ${item.fields.sku}`, order.id === item.id)).join('')}</select></div>`
           : `<input type="hidden" name="order" value="${esc(order.id)}">`}
-        <label>What if the customer changes the quantity?<input class="scenario-quantity" name="quantity" type="number" min="1" step="1" value="${esc(result?.quantity ?? order.fields.quantity)}" required></label>
+        <label>What if the customer changes the quantity?<input class="scenario-quantity" name="quantity" type="number" min="1" step="1" value="${esc(result?.quantity ?? core.quantity(order.fields.quantity) ?? '')}" required></label>
         <button class="button button-outline button-small">Test quantity change</button></form>` : ''}
       ${result ? `<div class="scenario-output"><strong>Hypothetical · ${result.from} → ${result.quantity} units · ${esc(result.current)} → ${esc(result.state)}</strong>
         ${result.valueChange ? `<p>Order value change at the recorded selling price · ${esc(core.money(result.valueChange.cents, result.valueChange.currency))}</p>` : ''}
