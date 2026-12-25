@@ -87,6 +87,10 @@
       checkpoint = add('Company approval threshold', 'Human review', `The invoice exceeds the ${core.money(recordedPolicy.cents, currency)} approval threshold.`,
         `Record prior sign-off from ${recordedPolicy.manager} before approving.`, [invoice]);
     }
+    // Only GST problems are added, so a bill without any keeps the approval it already has.
+    const gstCheck = globalThis.ClarionGst?.approvalChecks(invoice) ?? { block: [], review: [], notes: [] };
+    for (const item of gstCheck.block) add(item.name, 'Contradictory', item.detail, item.action, [invoice]);
+    for (const item of gstCheck.review) add(item.name, 'Human review', item.detail, item.action, [invoice]);
     const ids = [...evidenceIds];
     const quoteApprovals = details.expanded ? lineChecks.map(item => item.latest && file.quoteApprovals[item.latest.id])
       : (lineChecks[0]?.latest ? file.quoteApprovals[lineChecks[0].latest.id] : null);
@@ -107,7 +111,7 @@
     const exceptable = !['Verified', 'Contradictory'].includes(state) && !(checkpoint && !signoff) && Boolean(currency) && total > 0 && Boolean(seller) &&
       core.date(f.date) !== null && !details.errors.length && (!totals || totals.ok);
     const reviews = (file.invoiceReviews ?? []).filter(review => review.id === id);
-    return { invoice, rows: details.rows, expanded: details.expanded, orders: [...new Set(lineChecks.map(item => item.order).filter(Boolean))], checks, ids, signature, state, exceptable, reviews, signoff, needsManager: Boolean(checkpoint && !signoff), manager: recordedPolicy?.manager, base,
+    return { invoice, rows: details.rows, expanded: details.expanded, orders: [...new Set(lineChecks.map(item => item.order).filter(Boolean))], checks, ids, signature, state, exceptable, notes: gstCheck.notes.map(item => item.detail), reviews, signoff, needsManager: Boolean(checkpoint && !signoff), manager: recordedPolicy?.manager, base,
       approval: reviews.find(review => review.signature === signature && review.status === 'Approved') };
   }
 
@@ -249,7 +253,13 @@
     const [short, long] = left.length <= right.length ? [left, right] : [right, left];
     return short.length > 0 && short.every(part => long.includes(part));
   }
-  const signed = input => input.pinChecked === true ? { pinChecked: true } : {};
+  // Once people have PINs, an approval needs the pass that ClarionApprovers gives after checking one.
+  const signed = (file, input) => {
+    const approvers = globalThis.ClarionApprovers;
+    if (!(file.approvers ?? []).length) return {};
+    if (!approvers?.passed(file, input.author, input.pinPass)) throw new Error('Enter the PIN of the person approving.');
+    return { pinChecked: true };
+  };
   const triggers = (fields, policy) => core.declaredCurrency(fields) === policy.currency && core.amount(fields.total) > policy.cents &&
     (core.date(fields.date) ?? -Infinity) >= core.date(policy.effective);
 
@@ -262,6 +272,7 @@
         core.declaredCurrency({ total: input.amount, currency }) !== currency ||
         !/^\d{4}-\d\d-\d\d$/.test(effective) || core.date(effective) === null ||
         !manager || manager.length > 80 || !author || author.length > 80) throw new Error('Enter a threshold, currency, effective date, manager, and author.');
+    signed(file, input);
     const draft = { id: globalThis.crypto.randomUUID(), cents, currency, effective, manager, author };
     return { ...file, invoicePolicyDraft: draft };
   }
@@ -272,7 +283,7 @@
     if (!draft || draft.id !== input.id || !author || author.length > 80 || samePerson(author, draft.author)) {
       throw new Error('A different reviewer must approve the current policy draft.');
     }
-    const policy = { ...draft, approvedBy: author, ...signed(input), at: new Date().toISOString() };
+    const policy = { ...draft, approvedBy: author, ...signed(file, input), at: new Date().toISOString() };
     return { ...file, invoicePolicy: policy, invoicePolicyDraft: null, invoicePolicyHistory: [...(file.invoicePolicyHistory ?? []), policy] };
   }
 
@@ -282,7 +293,7 @@
     if (!report.needsManager || report.base !== input.base || !author || person(author) !== person(report.manager) || !note || note.length > 500) {
       throw new Error('The manager named in the active policy must sign off on the current evidence.');
     }
-    const item = { id, signature: report.base, author, note, ...signed(input), at: new Date().toISOString() };
+    const item = { id, signature: report.base, author, note, ...signed(file, input), at: new Date().toISOString() };
     return { ...file, invoiceManagerReviews: [...(file.invoiceManagerReviews ?? []), item] };
   }
 
@@ -296,7 +307,7 @@
     if (!record || record.revision !== input.revision || !globalThis.RelaySourcing.active(record) ||
         !author || author.length > 80 || !note || note.length > 500) throw new Error('Open the current active quote and enter a reviewer and note.');
     if (isQuoteApproved(record, file.quoteApprovals?.[id])) throw new Error('The current quotation already has a review.');
-    const review = { id, author, note, revision: record.revision, version: recordsVersion(record), ...signed(input), at: new Date().toISOString() };
+    const review = { id, author, note, revision: record.revision, version: recordsVersion(record), ...signed(file, input), at: new Date().toISOString() };
     return { ...file, quoteApprovals: { ...file.quoteApprovals, [id]: review }, quoteApprovalHistory: [...(file.quoteApprovalHistory ?? []), review] };
   }
 
@@ -313,7 +324,7 @@
     if (status === 'Approved' && report.signoff && samePerson(author, report.signoff.author)) throw new Error('The invoice reviewer and manager signer must be different.');
     const correctedHold = status === 'Approved' ? report.reviews.findLast(item => item.status === 'Held') : undefined;
     return { ...file, invoiceReviews: [...(file.invoiceReviews ?? []), { id, author, note, status, signature: report.signature,
-      checks: report.checks, ...signed(input), ...(exception ? { exceptions: report.checks.filter(check => check.state !== 'Verified').map(check => check.name) } : {}), correctedHoldAt: correctedHold?.at, at: new Date().toISOString() }] };
+      checks: report.checks, ...signed(file, input), ...(exception ? { exceptions: report.checks.filter(check => check.state !== 'Verified').map(check => check.name) } : {}), correctedHoldAt: correctedHold?.at, at: new Date().toISOString() }] };
   }
 
   function simulateOrder(file, id, proposed, orderId) {

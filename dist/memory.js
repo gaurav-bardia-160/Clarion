@@ -160,7 +160,8 @@
     return [...trading.keys()].filter(id => !kept.has(root(id)));
   }
 
-  function approve(state, id, author, note) {
+  function approve(state, id, author, note, pinPass) {
+    if ((state.approvers ?? []).length && !globalThis.ClarionApprovers?.passed(state, author, pinPass)) throw new Error('Enter the PIN of the person approving.');
     const record = state.records.find(item => item.id === id && item.type === 'spec');
     if (!record || !author || !note) throw new Error('A reviewer and approval note are required.');
     if (record.approved) return state;

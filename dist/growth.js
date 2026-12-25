@@ -512,7 +512,9 @@
   }
 
   async function load2b(text, name, ctx) {
-    const parsed = gst.parse2b(text);
+    let parsed;
+    try { parsed = gst.parse2b(text); }
+    catch { parsed = { errors: ['This file is not laid out like a GSTR-2B download. Download GSTR-2B again from the GST portal, as JSON or Excel saved as CSV.'] }; }
     if (parsed.errors.length) { view.b2bError = parsed.errors.join(' '); view.notice = ''; ctx.refresh(); return; }
     const profile = profileOf(ctx);
     if (parsed.gstin && profile.gstin && parsed.gstin !== gst.normalizeGstin(profile.gstin)) {
@@ -607,5 +609,8 @@
     return false;
   }
 
-  globalThis.ClarionGrowth = Object.freeze({ VIEWS, settings, restoreSettings, render, section, overview, click, submit, onChange, reportText });
+  // Who the bills should be made out to, for the approval checks.
+  const owner = sample => sample ? EXAMPLE_PROFILE : profileOf({ state: { mode: 'work' } });
+
+  globalThis.ClarionGrowth = Object.freeze({ VIEWS, owner, settings, restoreSettings, render, section, overview, click, submit, onChange, reportText });
 })();

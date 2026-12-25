@@ -51,6 +51,7 @@
 
   function refresh() { if (host && (views[host.route()] || host.route() === 'overview')) host.refresh(); }
   function announce(text) { host.announce(text); }
+  globalThis.ClarionGst?.setOwner(() => globalThis.ClarionGrowth?.owner(state.mode === 'example') ?? {});
   function loaded() {
     if (state.data || loading) return;
     loading = memory.load('work').then(file => { state.data = file; }, error => { state.error = `Local records are unavailable. ${error.message}`; state.data = memory.blank(); })
@@ -1065,7 +1066,7 @@
     if (!guarded.has(form.dataset.businessForm) || !approvers.list(data()).length) { perform(form, submitter); return; }
     state.checkingPin = true;
     form.querySelector('.save-error')?.remove();
-    approvers.verify(data(), form.elements.author.value, form.elements.pin?.value ?? '').then(() => { state.checkingPin = false; perform(form, submitter, true); }, error => {
+    approvers.verify(data(), form.elements.author.value, form.elements.pin?.value ?? '').then(({ pass }) => { state.checkingPin = false; perform(form, submitter, pass); }, error => {
       state.checkingPin = false;
       form.insertAdjacentHTML('afterbegin', `<p class="business-notice warn save-error" role="alert">${esc(error.message)}</p>`);
       const box = form.elements.pin;
@@ -1095,12 +1096,12 @@
     refresh(); announce(state.error || state.notice);
   }
 
-  function perform(form, submitter, pinChecked = false) {
+  function perform(form, submitter, pinPass = null) {
     if (state.busy) return;
     const formData = submitter ? new FormData(form, submitter) : new FormData(form);
     const values = Object.fromEntries(formData);
-    delete values.pinChecked;
-    if (pinChecked) values.pinChecked = true;
+    delete values.pinPass;
+    if (pinPass) values.pinPass = pinPass;
     const file = data();
     const action = form.dataset.businessForm;
     state.error = ''; state.notice = '';
@@ -1221,6 +1222,10 @@
           else if (recordIdentities(current).get(record)) {
             throw new Error('This reference is already saved. Edit that record to save a revision.');
           }
+          // The same rule as an import. A problem that was already in the saved record does not stop someone correcting another field.
+          const known = existing ? core.problems(kind, byId(current, recordId)?.fields ?? {}) : [];
+          const fresh = core.problems(kind, record.fields).filter(text => !known.includes(text));
+          if (fresh.length) throw new Error(`Not saved. ${fresh.join(' ')}`);
           return memory.save(current, [record], { replace: true });
         }, (before, after) => { state.effect = memory.effect(before, after, [record.id]); state.notice = before.version === after.version ? 'The record was unchanged.' : 'Record saved. Related checks updated.'; state.selected = record.id; state.editing = false; });
         break;
@@ -1229,7 +1234,7 @@
         const { recordId: id, recordRevision } = form.dataset;
         commit(current => {
           requireRecordVersion(current, id, recordRevision);
-          return memory.approve(current, id, values.author.trim(), values.note.trim());
+          return memory.approve(current, id, values.author.trim(), values.note.trim(), values.pinPass);
         }, (before, after) => { state.effect = memory.effect(before, after, [id]); state.notice = 'Specification approved. Related checks recalculated.'; });
         break;
       }

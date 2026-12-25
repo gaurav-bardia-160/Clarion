@@ -3,7 +3,20 @@
   // Optional PINs for people who approve. Once someone has a PIN, approvals need a listed name and that person's PIN.
   // PINs are stored as salted hashes. This stops one person approving under another's name in the app; it does not replace a login on the computer.
   const MAX = 30, ROUNDS = 210000, HEX = /^[0-9a-f]{32,64}$/;
-  const failures = new Map();
+  // Wrong tries are kept in the browser, so reloading the page does not clear the wait.
+  const WAIT = 'clarion-pin-wait-v1', memory = new Map();
+  const storage = () => { try { return globalThis.localStorage; } catch { return null; } };
+  const failures = {
+    all() { try { return JSON.parse(storage()?.getItem(WAIT)) ?? {}; } catch { return {}; } },
+    get(id) { return memory.get(id) ?? this.all()[id]; },
+    put(id, value) { if (value) memory.set(id, value); else memory.delete(id); const next = this.all(); if (value) next[id] = value; else delete next[id]; try { storage()?.setItem(WAIT, JSON.stringify(next)); } catch { /* Kept for this visit. */ } }
+  };
+  // A pass proves that a PIN was checked. It works for one person's current PIN, for a minute.
+  const passes = new WeakMap();
+  function passed(file, name, pass) {
+    const kept = pass && typeof pass === 'object' ? passes.get(pass) : null;
+    return Boolean(kept) && kept.salt === find(file, name)?.salt && Date.now() < kept.until;
+  }
   const tidy = name => String(name ?? '').trim().replace(/\s+/gu, ' ').slice(0, 80);
   const key = name => tidy(name).normalize('NFKC').toLocaleLowerCase();
   const list = file => file?.approvers ?? [];
@@ -24,11 +37,13 @@
     if (missed.until > now) throw new Error('Too many wrong PINs. Wait 30 seconds and try again.');
     if (await hash(pin, person.salt) !== person.hash) {
       const count = missed.count + 1;
-      failures.set(person.salt, count >= 5 ? { count: 0, until: now + 30000 } : { count, until: 0 });
+      failures.put(person.salt, count >= 5 ? { count: 0, until: now + 30000 } : { count, until: 0 });
       throw new Error(`The PIN for ${person.name} is wrong.`);
     }
-    failures.delete(person.salt);
-    return person;
+    failures.put(person.salt, null);
+    const pass = Object.freeze({});
+    passes.set(pass, { salt: person.salt, until: Date.now() + 60000 });
+    return { ...person, pass };
   }
 
   // Works out the hash first, because saving to the browser's store cannot wait for it.
@@ -48,5 +63,5 @@
   }
   const valid = entry => typeof entry?.name === 'string' && entry.name.length > 0 && entry.name.length <= 80 && HEX.test(entry.salt ?? '') && HEX.test(entry.hash ?? '');
 
-  globalThis.ClarionApprovers = Object.freeze({ list, find, verify, prepare, save, remove, valid });
+  globalThis.ClarionApprovers = Object.freeze({ list, find, verify, passed, prepare, save, remove, valid });
 })();

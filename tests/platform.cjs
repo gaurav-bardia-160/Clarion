@@ -165,6 +165,17 @@ async function stop(process) { if (process.exitCode === null) { const exit = onc
     await page.getByRole('button', { name: 'Save goods receipt' }).click();
     await page.getByRole('heading', { name: 'Check a bill', exact: true }).waitFor();
     await page.getByText('Line 2 · RNG-18 · Goods received', { exact: true }).waitFor();
+    // Two digits of this supplier's GSTIN are swapped in the sample. The bill can be approved once the number is corrected.
+    await page.getByText('The check digit should be C, not 3.', { exact: false }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Approve this bill' }).count(), 0);
+    await page.goto(`${url}#records`);
+    await page.locator('main').getByRole('link', { name: 'LAT-104', exact: true }).click();
+    await page.getByRole('button', { name: 'Edit record' }).click();
+    await page.getByLabel('Supplier GSTIN').fill('29AADCL2290M1Z3');
+    await page.getByRole('button', { name: 'Save and check impact' }).click();
+    await page.locator('main').getByText('Record saved. Related checks updated.').waitFor();
+    await page.goto(`${url}#verification`);
+    await page.getByLabel('Choose a bill').selectOption({ label: 'LAT-104 · Lattice Components' });
     await page.getByRole('button', { name: 'Approve this bill' }).waitFor();
     await page.setViewportSize({ width: 320, height: 850 });
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

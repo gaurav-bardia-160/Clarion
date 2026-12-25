@@ -185,7 +185,8 @@ assert.equal(core.amount('0.125'), null);
   for (let attempt = 0; attempt < 5; attempt += 1) await assert.rejects(approvers.verify(team, 'Asha Rao', '0000', 1000), /is wrong/);
   await assert.rejects(approvers.verify(team, 'Asha Rao', '4821', 2000), /Too many wrong PINs/);
   assert(await approvers.verify(team, 'Asha Rao', '4821', 40000));
-  assert.equal(approve({ file: team, id: noSpec.id }, { exception: 'yes', pinChecked: true }).invoiceReviews[0].pinChecked, true);
+  const { pass } = await approvers.verify(team, 'Asha Rao', '4821');
+  assert.equal(approve({ file: team, id: noSpec.id }, { exception: 'yes', author: 'Asha Rao', pinPass: pass }).invoiceReviews[0].pinChecked, true);
 
   const open = backup.create(team, { profile });
   assert.deepEqual(backup.read(open).workspace.approvers, team.approvers);
