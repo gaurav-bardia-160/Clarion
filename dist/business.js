@@ -407,7 +407,7 @@
         <div class="page-actions">${button('Delete permanently', 'delete-confirm', `data-record-id="${esc(record.id)}" data-revision="${record.revision ?? 0}"`)}${button('Keep it', 'delete-cancel')}</div></div>` : ''}
       ${state.editing ? `<form class="business-form edit-form" data-business-form="record-edit" data-record-id="${esc(record?.id)}" data-record-revision="${esc(record?.revision)}" data-record-kind="${esc(kind)}">
         ${record ? '' : `<div class="business-field"><label for="new-record-type">Record type</label><select id="new-record-type">${typeOptions(kind)}</select></div>`}<div class="record-fields">${editFields(kind, record?.fields ?? {})}</div><button class="button button-dark button-small">Save and check impact</button></form>` : `<dl class="field-readout">${Object.entries(record.fields).map(([key, value]) => `<div><dt>${esc(core.fieldLabels[key])}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>`}
-      ${record?.type === 'spec' && (record.approved ? `<p>${badge('Approved baseline', 'green')}</p>` : `<form class="business-form decision-form" data-business-form="approve-spec" data-record-id="${esc(record.id)}" data-record-revision="${esc(record.revision)}"><p class="muted-copy">Approve this revision to use it as the comparison baseline. Existing approvals remain active until then.</p><label>Reviewer<input name="author" maxlength="80" required></label><label>Approval note<input name="note" maxlength="500" required></label>${verification.pinBox(file, 'Specification reviewer PIN')}<button class="button button-outline button-small">Approve specification</button></form>`)}
+      ${record?.type === 'spec' ? (record.approved ? `<p>${badge('Approved baseline', 'green')}</p>` : `<form class="business-form decision-form" data-business-form="approve-spec" data-record-id="${esc(record.id)}" data-record-revision="${esc(record.revision)}"><p class="muted-copy">Approve this revision to use it as the comparison baseline. Existing approvals remain active until then.</p><label>Reviewer<input name="author" maxlength="80" required></label><label>Approval note<input name="note" maxlength="500" required></label>${verification.pinBox(file, 'Specification reviewer PIN')}<button class="button button-outline button-small">Approve specification</button></form>`) : ''}
       ${record?.type === 'quote' && !state.editing ? verification.quotePanel(file, record, ui) : ''}
       ${transactions.length ? `<h3 class="record-subheading">Supplier history</h3><p class="muted-copy">${transactions.filter(item => item.type === 'quote').length} quotes · ${transactions.filter(item => item.type === 'invoice').length} invoices · ${transactions.filter(item => item.type === 'payment').length} payment records</p>
         ${button('Review supplier evidence', 'open-supplier', `data-supplier="${esc(supplier)}"`)}` : ''}
@@ -647,7 +647,8 @@
     state.busy = false; refresh();
   }
 
-  function focusDetail() { document.getElementById('business-record-detail')?.focus(); }
+  // Never takes the cursor from someone who has already started typing in the record.
+  function focusDetail() { const detail = document.getElementById('business-record-detail'); if (detail && !(detail.contains(document.activeElement) && document.activeElement.matches('input, select, textarea'))) detail.focus(); }
   function focusCard(attribute, id, page) {
     setTimeout(() => {
       if (host.route() !== page) return;

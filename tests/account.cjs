@@ -174,6 +174,7 @@ const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.ex
     await openBill();
     await page.getByText('Only the owner or a manager can approve this.').first().waitFor();
     assert.equal(await page.locator('[data-business-form=verify-invoice]').count(), 0);
+    if (process.env.RELAY_SHOTS) await delay(900);
     await shot('staff-bill');
     await page.goto(`${url}#people`);
     await heading('People and roles').waitFor();
