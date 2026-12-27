@@ -115,10 +115,9 @@ const heads = 'Invoice Number,Supplier,Invoice Date,Currency,Subtotal,Tax,Invoic
 
     // An encrypted backup opens only with its password.
     await page.goto(`${url}#privacy`);
-    await page.getByText('Save with a password', { exact: true }).click();
     await page.getByLabel('Backup password, 8 or more characters').fill('correct horse');
     let download = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Save encrypted backup' }).click();
+    await page.getByRole('button', { name: 'Save a backup' }).click();
     const sealed = readFileSync(await (await download).path(), 'utf8');
     assert(!sealed.includes('Acme'));
     const before = await labels();

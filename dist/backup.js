@@ -39,6 +39,21 @@
     catch { throw new Error('The password is wrong, or the backup is damaged. Nothing was changed.'); }
   }
 
+  // Encryption with the records' own key, for copies that stay on this computer (automatic and safety backups).
+  // No password to remember; it opens only where the account is signed in. Use a password backup to move to another computer.
+  const VAULT = 'clarion-backup-sealed';
+  const vaultSealed = text => /^\uFEFF?\s*\{\s*"format"\s*:\s*"clarion-backup-sealed"/.test(String(text).slice(0, 200));
+  async function sealWith(text, vault) {
+    const box = await vault.seal(String(text));
+    return JSON.stringify({ format: VAULT, version: VERSION, iv: encode(new Uint8Array(box.iv)), data: encode(new Uint8Array(box.data)) });
+  }
+  async function unsealWith(text, vault) {
+    let source;
+    try { source = JSON.parse(String(text).replace(/^\uFEFF/, '')); } catch { throw new Error('This backup is damaged. Nothing was changed.'); }
+    try { return await vault.open({ iv: decode(source.iv), data: decode(source.data).buffer }); }
+    catch { throw new Error('This backup belongs to a different account on this computer, or it is damaged. Nothing was changed.'); }
+  }
+
   function checkRecord(record, place) {
     const fail = reason => { throw new Error(`This backup is damaged: ${place} ${reason}. Nothing was changed.`); };
     if (!plain(record) || typeof record.id !== 'string' || !record.id) fail('has no reference');
@@ -123,5 +138,5 @@
   // A higher version than either side makes open tabs reload and stops them saving over the restored records.
   const replace = (current, incoming) => ({ ...incoming, version: Math.max(current.version ?? 0, incoming.version ?? 0) + 1 });
 
-  globalThis.ClarionBackup = Object.freeze({ LIMIT, create, seal, sealed, unseal, read, compare, replace });
+  globalThis.ClarionBackup = Object.freeze({ LIMIT, create, seal, sealed, unseal, sealWith, unsealWith, vaultSealed, read, compare, replace });
 })();
