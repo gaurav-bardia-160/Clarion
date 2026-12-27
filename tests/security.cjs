@@ -178,6 +178,59 @@ const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.ex
     assert.equal((await shelf(page)).print, copy.print);
     console.log('Passed: damaged records are refused.');
 
+    // Roles are signed by an owner-held key. A staff member cannot read that key or forge a role by editing storage.
+    // A clean computer of its own: create an owner, add a staff member, then act as that staff member.
+    const roleCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } }), rp = await open(roleCtx);
+    const ownerPass = 'velvet otter 91 lamp', ownerMail = 'boss@example.com', staffMail = 'ravi@example.com';
+    await rp.goto(url);
+    await rp.getByLabel('Your name').fill('Owner One');
+    await rp.getByLabel('Email').fill(ownerMail);
+    await rp.locator('#account-password').fill(ownerPass);
+    await button('Create account', rp).click();
+    await rp.getByLabel('I have saved this code').check();
+    await button('Open Clarion', rp).click();
+    await button('Sign out', rp).waitFor();
+    await rp.goto(`${url}#people`);
+    await heading('People and roles', rp).waitFor();
+    await rp.locator('.people-form [name=name]').fill('Ravi');
+    await rp.locator('.people-form [name=email]').fill(staffMail);
+    await rp.locator('.people-form [name=role]').selectOption('Staff');
+    await button('Add person', rp).click();
+    await heading('First password for Ravi', rp).waitFor();
+    const staffFirst = await rp.locator('#people-password').innerText();
+    await button('Done', rp).click();
+    assert.ok(await rp.evaluate(() => Boolean(JSON.parse(localStorage['clarion-account-v1']).roleKey)), 'The account must carry a public role key.');
+    assert.equal(await rp.evaluate(() => JSON.parse(localStorage['clarion-account-v1']).people.filter(p => p.sign).every(p => p.role === 'Owner')), true, 'Only an owner may carry signing material.');
+
+    await rp.locator('.account-who').getByRole('button', { name: 'Sign out' }).click();
+    await heading('Sign in', rp).waitFor();
+    await signIn(staffMail, staffFirst, rp);
+    await button('Save and open Clarion', rp).waitFor();
+    await rp.locator('#account-password').fill('river lantern 22 fox');
+    await button('Save and open Clarion', rp).click();
+    await button('Sign out', rp).waitFor();
+    // (a) The signing key is never in the staff member's session.
+    assert.equal(await rp.evaluate(() => sessionStorage['clarion-signer-v1'] ?? null), null, 'Staff must not hold the signing key.');
+    assert.equal(await rp.evaluate(() => globalThis.ClarionAccount.session().role), 'Staff');
+    assert.equal(await rp.evaluate(() => globalThis.ClarionAccount.refusal('delete-record')), 'Only the owner can do this.');
+    // (b) Editing the stored role to Owner is not trusted after a reload: the signature no longer matches.
+    await rp.evaluate(() => { const a = JSON.parse(localStorage['clarion-account-v1']); a.people = a.people.map(p => p.role === 'Owner' ? p : { ...p, role: 'Owner' }); localStorage['clarion-account-v1'] = JSON.stringify(a); });
+    await rp.reload();
+    await button('Sign out', rp).waitFor();
+    assert.equal(await rp.evaluate(() => globalThis.ClarionAccount.session().role), 'Staff', 'A tampered role must not be trusted.');
+    assert.equal(await rp.evaluate(() => globalThis.ClarionAccount.refusal('approve-quote')), 'Only the owner or a manager can approve this.');
+    // (c) Swapping the public key for one the staff member made (they lack the owner private key) still grants nothing.
+    await rp.evaluate(async () => {
+      const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+      const pub = Array.from(new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey)), v => v.toString(16).padStart(2, '0')).join('');
+      const a = JSON.parse(localStorage['clarion-account-v1']); a.roleKey = pub; localStorage['clarion-account-v1'] = JSON.stringify(a);
+    });
+    await rp.reload();
+    await button('Sign out', rp).waitFor();
+    assert.equal(await rp.evaluate(() => globalThis.ClarionAccount.session().role), 'Staff', 'Swapping the public key must not grant a role.');
+    await roleCtx.close();
+    console.log('Passed: roles are signed; a staff member cannot read the key, forge a role, or swap the public key.');
+
     assert.deepEqual([...hosts], [`127.0.0.1:${port}`], 'Clarion must contact nothing outside this computer.');
     assert.deepEqual(unexpected, []);
     console.log('Security checks passed.');

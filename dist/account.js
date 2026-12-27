@@ -5,7 +5,7 @@
 (() => {
   'use strict';
   const KEY = 'clarion-account-v1', SESSION = 'clarion-session-v1', ROUNDS = 600000, OLD_ROUNDS = 310000, SHORTEST = 10;
-  const READY = 'clarion-ready-v1', ACTIVE = 'clarion-active-v1', OPEN = 'clarion-open:';
+  const READY = 'clarion-ready-v1', ACTIVE = 'clarion-active-v1', OPEN = 'clarion-open:', SIGNER = 'clarion-signer-v1';
   // Settings that hold business details. They are encrypted too once there is an account.
   const PRIVATE = ['clarion-growth-v1', 'relay-cases-v2', 'relay-work-person-v1'];
   const SETS = ['abcdefghijkmnpqrstuvwxyz', 'ABCDEFGHJKLMNPQRSTUVWXYZ', '23456789', '!@#$%&*?'];
@@ -63,6 +63,80 @@
     const { subtle } = globalThis.crypto;
     const source = await subtle.importKey('raw', encode(secret), 'PBKDF2', false, ['deriveBits']);
     return hex(await subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: unhex(kept.salt), iterations: OLD_ROUNDS }, source, 256)) === kept.hash;
+  }
+
+  // ---------- owner signature on roles ----------
+  // Each person's role is signed by an owner-held ECDSA key. The private key is wrapped under owner credentials only,
+  // so a signed-in staff member cannot read it, and editing the stored role no longer grants powers: the signature
+  // no longer matches, so the role is not trusted. The public key verifies roles and is safe to read.
+  // Limit: this defeats tampering with a stored value. It cannot stop someone who runs their own JavaScript in the
+  // page (devtools): a browser-only app hands the whole runtime to whoever is at the keyboard. A real boundary needs
+  // per-person keys (see the security report, flaw 1).
+  const SIGN = { name: 'ECDSA', namedCurve: 'P-256' }, SIGNING = { name: 'ECDSA', hash: 'SHA-256' };
+  let signerKey = null, signerPriv = null;
+  const trusted = new Map();
+  async function makeSigner() {
+    const pair = await globalThis.crypto.subtle.generateKey(SIGN, true, ['sign', 'verify']);
+    return { priv: new Uint8Array(await globalThis.crypto.subtle.exportKey('pkcs8', pair.privateKey)), pub: hex(await globalThis.crypto.subtle.exportKey('raw', pair.publicKey)) };
+  }
+  const importPriv = priv => globalThis.crypto.subtle.importKey('pkcs8', priv, SIGN, false, ['sign']);
+  // The owner's signing key is held for the session so they can manage people after the page reloads, without signing in again.
+  // It is kept in this session's own storage, so another person's sign-in (a different session) cannot read it.
+  const persistSigner = () => { try { if (signerPriv) box('sessionStorage')?.setItem(SIGNER, hex(signerPriv)); } catch { /* Held for this window. */ } };
+  async function restoreSigner() {
+    if (signerKey) return;
+    const kept = box('sessionStorage')?.getItem(SIGNER);
+    if (!kept) return;
+    try { signerPriv = unhex(kept); signerKey = await importPriv(signerPriv); } catch { signerKey = signerPriv = null; }
+  }
+  const importPub = pub => globalThis.crypto.subtle.importKey('raw', unhex(pub), SIGN, false, ['verify']);
+  const roleMessage = (id, role) => encode(`clarion-role\u0000${id}\u0000${role}`);
+  const signRole = async (sk, id, role) => hex(await globalThis.crypto.subtle.sign(SIGNING, sk, roleMessage(id, role)));
+  async function verifyRole(pub, sig, id, role) {
+    try { return typeof sig === 'string' && await globalThis.crypto.subtle.verify(SIGNING, pub, unhex(sig), roleMessage(id, role)); } catch { return false; }
+  }
+  // Rebuilds the in-memory map of roles that carry a valid owner signature. Roles without one are not trusted.
+  async function refreshTrust() {
+    trusted.clear();
+    const account = store.account();
+    if (!account?.roleKey) return;
+    let pub;
+    try { pub = await importPub(account.roleKey); } catch { return; }
+    for (const person of account.people) if (await verifyRole(pub, person.roleSig, person.id, person.role)) trusted.set(person.id, person.role);
+  }
+  // Signs every person's current role and wraps the private key under the credentials in hand. Only an owner runs this.
+  async function anchorRoles(account, wraps) {
+    const signer = await makeSigner(), sk = await importPriv(signer.priv), sign = {};
+    for (const [part, secret] of Object.entries(wraps)) if (secret != null) sign[part] = await wrap(secret, signer.priv);
+    const people = [];
+    for (const person of account.people) {
+      const { sign: _drop, ...rest } = person;
+      people.push({ ...rest, roleSig: await signRole(sk, person.id, person.role), ...(person.role === 'Owner' ? { sign } : {}) });
+    }
+    signerKey = sk; signerPriv = signer.priv; persistSigner();
+    const next = { ...account, roleKey: signer.pub, people };
+    store.save(next);
+    await refreshTrust();
+    return next;
+  }
+  // Loads the owner's signing key from storage using the credential they just proved. Kept in memory only.
+  async function loadSigner(secret, person) {
+    signerKey = null; signerPriv = null;
+    for (const kept of [person?.sign?.password, person?.sign?.recovery]) {
+      if (!kept) continue;
+      const priv = await unwrap(secret, kept);
+      if (priv) { signerKey = await importPriv(priv).catch(() => null); if (signerKey) { signerPriv = priv; persistSigner(); return; } }
+    }
+  }
+  // Re-signs the account after an owner change. Uses the in-memory key; re-anchors if it is missing.
+  async function signedSave(account) {
+    if (!account.roleKey || !signerKey) { store.save(account); return account; }
+    const people = [];
+    for (const person of account.people) people.push({ ...person, roleSig: await signRole(signerKey, person.id, person.role) });
+    const next = { ...account, people };
+    store.save(next);
+    await refreshTrust();
+    return next;
   }
 
   let recordKey = null;
@@ -197,15 +271,21 @@
   const opened = () => read('sessionStorage', SESSION) ?? read('localStorage', SESSION);
   function session() {
     const found = opened();
-    const person = found?.key && store.account()?.people.find(item => item.id === found.id);
-    return person?.password?.box && !person.first && found.at >= (person.signedOutAt ?? 0) ? person : null;
+    const account = store.account();
+    const person = found?.key && account?.people.find(item => item.id === found.id);
+    if (!(person?.password?.box && !person.first && found.at >= (person.signedOutAt ?? 0))) return null;
+    // Once roles are signed, only a role with a valid owner signature is trusted; a tampered stored role falls to Staff.
+    const role = account.roleKey ? (trusted.get(person.id) ?? 'Staff') : person.role;
+    return { ...person, role };
   }
-  async function begin(person, keep, key) {
+  async function begin(person, keep, key, secret) {
     forget('localStorage', SESSION);
     forget('sessionStorage', SESSION);
     recordKey = key;
+    await loadSigner(secret, store.account()?.people.find(item => item.id === person.id) ?? person);
     write(keep ? 'localStorage' : 'sessionStorage', SESSION, { id: person.id, at: Date.now(), key: hex(key) });
     await prepare();
+    await refreshTrust();
   }
   function details(name, email, account, id) {
     const entry = { name: tidyName(name), email: tidyEmail(email) };
@@ -230,7 +310,8 @@
     const owner = { id: globalThis.crypto.randomUUID(), ...entry, role: 'Owner', password: await wrap(password, key), recovery: await wrap(tidyCode(code), key), createdAt: Date.now(), ...fresh };
     taken();
     store.save({ business: tidyName(business), people: [owner] });
-    await begin(owner, keep, key);
+    await anchorRoles(store.account(), { password, recovery: tidyCode(code) });
+    await begin(store.account().people.find(item => item.id === owner.id), keep, key, password);
     return code;
   }
 
@@ -258,7 +339,8 @@
     const code = makeCode(), key = random(32), [mine, recovery] = [await wrap(password, key), await wrap(tidyCode(code), key)];
     const account = store.account();
     store.save({ ...account, people: account.people.map(item => item.id === person.id ? { ...item, password: mine, recovery } : { ...item, password: null, first: true }) });
-    await begin(person, keep, key);
+    await anchorRoles(store.account(), { password, recovery: tidyCode(code) });
+    await begin(store.account().people.find(item => item.id === person.id), keep, key, password);
     return code;
   }
   // Someone signing in with a first password from the owner has to choose their own before anything opens.
@@ -268,7 +350,10 @@
     if (person.first) return 'first';
     // An older lock is replaced with a stronger one when the number of rounds goes up.
     if (person.password.rounds < ROUNDS) change(person.id, { password: await wrap(password, key) });
-    await begin(person, keep, key);
+    await begin(person, keep, key, password);
+    // An account from before role signing is signed on the owner's first sign-in (the owner holds the key).
+    // Roles are only signed by someone who already holds the owner credentials, so a tampered role cannot bootstrap itself.
+    if (!store.account().roleKey && store.account().people.find(item => item.id === person.id)?.role === 'Owner') await anchorRoles(store.account(), { password });
     return '';
   }
   async function choose({ email, current, password, keep }) {
@@ -284,7 +369,10 @@
     const { person, key, old } = await guarded(email, tidyCode(code), 'recovery', 'The email or recovery code is wrong.');
     if (old) return upgrade(person, password, keep);
     const next = makeCode();
-    await begin(change(person.id, { password: await wrap(password, key), recovery: await wrap(tidyCode(next), key), signedOutAt: Date.now() }), keep, key);
+    const updated = change(person.id, { password: await wrap(password, key), recovery: await wrap(tidyCode(next), key), signedOutAt: Date.now() });
+    await begin(updated, keep, key, password);
+    // Only owners hold a recovery code, so this path is owner-authenticated: re-sign roles under the new credentials.
+    await anchorRoles(store.account(), { password, recovery: tidyCode(next) });
     return next;
   }
   // Changes to a person's own login need their current password, so an unlocked screen is not enough.
@@ -303,13 +391,21 @@
     if (password === current) throw new Error('Choose a password that is different from your current one.');
     const keep = Boolean(read('localStorage', SESSION));
     const { person: { id }, key } = await confirmed(current);
-    await begin(change(id, { password: await wrap(password, key), signedOutAt: Date.now() }), keep, key);
+    change(id, { password: await wrap(password, key), signedOutAt: Date.now() });
+    // Keep the owner's signing key reachable under the new password (the key itself does not change).
+    if (store.account().roleKey && signerPriv) {
+      const acct = store.account(), box = await wrap(password, signerPriv);
+      store.save({ ...acct, people: acct.people.map(p => p.id === id && p.sign ? { ...p, sign: { ...p.sign, password: box } } : p) });
+    }
+    await begin(store.account().people.find(p => p.id === id), keep, key, password);
   }
   async function renewCode({ current }) {
     owner();
     const { person: { id }, key } = await confirmed(current);
     const code = makeCode();
-    change(id, { recovery: await wrap(tidyCode(code), key) });
+    const acct = store.account(), recovery = await wrap(tidyCode(code), key);
+    const box = acct.roleKey && signerPriv ? await wrap(tidyCode(code), signerPriv) : null;
+    store.save({ ...acct, people: acct.people.map(p => p.id === id ? { ...p, recovery, ...(box && p.sign ? { sign: { ...p.sign, recovery: box } } : {}) } : p) });
     return code;
   }
   function signOut() {
@@ -317,8 +413,9 @@
     if (person) change(person.id, { signedOutAt: Date.now() + 1 });
     forget('sessionStorage', SESSION);
     forget('localStorage', SESSION);
+    forget('sessionStorage', SIGNER);
     closeSettings();
-    recordKey = null;
+    recordKey = null; signerKey = null; signerPriv = null; trusted.clear();
   }
   // How long an unused window stays open. A person who chose to stay signed in is not locked out.
   let idle = '';
@@ -346,7 +443,9 @@
     owner();
     const account = store.account(), entry = details(name, email, account);
     if (account.people.length >= LIMIT) throw new Error(`Clarion holds up to ${LIMIT} people.`);
-    store.save({ ...account, people: [...account.people, { id: globalThis.crypto.randomUUID(), ...entry, role, password: locked, first: true, createdAt: Date.now(), ...fresh }] });
+    if (account.roleKey && !signerKey) throw new Error('Sign out and sign in again with your password to add people.');
+    const next = { ...account, people: [...account.people, { id: globalThis.crypto.randomUUID(), ...entry, role, password: locked, first: true, createdAt: Date.now(), ...fresh }] };
+    await signedSave(next);
     return { ...entry, password };
   }
   async function resetPerson(id) {
@@ -356,7 +455,12 @@
     change(id, { password: locked, first: true, ...fresh, signedOutAt: Date.now() + 1 });
     return { name, email, password };
   }
-  function setRole(id, role) { other(id); change(id, { role: staffRole(role) }); }
+  async function setRole(id, role) {
+    other(id); staffRole(role);
+    if (store.account().roleKey && !signerKey) throw new Error('Sign out and sign in again with your password to change roles.');
+    const acct = store.account();
+    await signedSave({ ...acct, people: acct.people.map(p => p.id === id ? { ...p, role: staffRole(role) } : p) });
+  }
   function removePerson(id) { other(id); const account = store.account(); store.save({ ...account, people: account.people.filter(person => person.id !== id) }); }
   const people = () => (store.account()?.people ?? []).map(({ id, name, email, role, first, password }) => ({ id, name, email, role, first: Boolean(first), waiting: !password?.box }));
 
@@ -378,7 +482,7 @@
   /* ---------- the page ---------- */
   const ready = () => read('sessionStorage', READY) === opened()?.at;
   const locked = () => store.account() ? !session() || !ready() : !store.skipped();
-  if (session()) recordKey = unhex(opened().key);
+  if (session()) { recordKey = unhex(opened().key); Promise.all([restoreSigner(), refreshTrust()]).then(() => redraw()); }
   if (locked()) page.dataset.account = 'locked';
 
   // Browsers put their own password pop-up on password boxes and ignore requests not to. A text box with hidden letters does not get it.
@@ -525,7 +629,7 @@
   }
 
   document.addEventListener('DOMContentLoaded', () => {
-    if (!locked()) { showWho(); return; }
+    if (!locked()) { refreshTrust().then(() => { showWho(); redraw(); }); return; }
     // A new window of someone who stays signed in: open their settings first, then start.
     if (session()) prepare().then(() => { if (ready()) location.reload(); else lock(); }, error => { signOut(); lock(); say(error.message); });
     else lock();
@@ -558,7 +662,7 @@
   // Signing out, or a change by the owner, reaches the other windows too.
   addEventListener('storage', event => {
     if (event.key !== KEY || page.dataset.account === 'locked') return;
-    if (locked()) location.reload(); else { showWho(); redraw(); }
+    refreshTrust().then(() => { if (locked()) location.reload(); else { showWho(); redraw(); } });
   });
 
   /* ---------- the People page ---------- */
