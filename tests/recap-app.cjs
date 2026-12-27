@@ -93,7 +93,7 @@ const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.ex
     await page.goto(`${url}#privacy`);
     const pins = page.getByRole('region', { name: 'Approval PINs' });
     await pins.locator('input[name="person"]').fill('Asha Rao');
-    await pins.locator('input[name="newPin"]').fill('4321');
+    await pins.locator('input[name="newPin"]').fill('432100');
     await pins.locator('button').first().click();
     await main.getByText('PIN saved for Asha Rao.').waitFor();
     await page.goto(`${url}#recap`);
@@ -102,7 +102,7 @@ const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.ex
     await record.getByLabel('PIN', { exact: true }).fill('1111');
     await record.getByRole('button', { name: 'Save event' }).click();
     await record.getByText('The PIN for Asha Rao is wrong.').waitFor();
-    await record.getByLabel('PIN', { exact: true }).fill('4321');
+    await record.getByLabel('PIN', { exact: true }).fill('432100');
     await record.getByRole('button', { name: 'Save event' }).click();
     await events.getByText('Gate closed early').waitFor();
     console.log('Passed the PIN check for recording an event.');

@@ -296,10 +296,13 @@
   function lastBackup() {
     try { const at = Date.parse(localStorage.getItem(backupKey) ?? ''); return Number.isFinite(at) ? at : null; } catch { return null; }
   }
-  function saveBackup(file, name = 'clarion-backup', text = '') {
+  async function saveBackup(file, name = 'clarion-backup', text = '') {
     const now = new Date();
     const stamp = `${actions.today()}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
-    const url = URL.createObjectURL(new Blob([text || backup.create(file, globalThis.ClarionGrowth?.settings())], { type: 'application/json' }));
+    // With an account, a copy with no password of its own is still sealed with the records' key, so it is never plaintext on disk.
+    let body = text || backup.create(file, globalThis.ClarionGrowth?.settings());
+    if (!text && account.vault?.needed()) body = await backup.sealWith(body, account.vault);
+    const url = URL.createObjectURL(new Blob([body], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = url; link.download = `${name}-${stamp}.json`;
     document.body.append(link); link.click(); link.remove();
@@ -335,7 +338,8 @@
       if (auto.permission !== 'granted') return;
       const day = new Date().toLocaleDateString('en-GB', { weekday: 'long' }).toLowerCase();
       const target = await (await auto.handle.getFileHandle(`clarion-auto-backup-${day}.json`, { create: true })).createWritable();
-      await target.write(backup.create(state.data, globalThis.ClarionGrowth?.settings()));
+      const plain = backup.create(state.data, globalThis.ClarionGrowth?.settings());
+      await target.write(account.vault?.needed() ? await backup.sealWith(plain, account.vault) : plain);
       await target.close();
       auto.saved = new Date().toISOString(); auto.error = '';
       try { localStorage.setItem(backupKey, auto.saved); } catch { /* The time is also kept with the folder. */ }
@@ -346,7 +350,7 @@
     void loadAutoBackup();
     if (typeof globalThis.showDirectoryPicker !== 'function') return '<p class="muted-copy">Automatic backup needs Chrome or Edge.</p>';
     if (!auto.handle) return `<p class="muted-copy">Clarion can keep a copy in a folder you choose, such as a synced or USB folder, after every change.</p><div class="page-actions">${button('Choose automatic backup folder', 'auto-backup-pick')}</div>`;
-    return `${auto.error ? info(auto.error, 'warn') : ''}${auto.permission === 'granted' ? `<p class="muted-copy">Automatic backup is on: folder <span data-as-typed>${esc(auto.handle.name)}</span>${auto.saved ? `, last saved ${esc(new Date(auto.saved).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }))}` : ''}. These files are not encrypted.</p>`
+    return `${auto.error ? info(auto.error, 'warn') : ''}${auto.permission === 'granted' ? `<p class="muted-copy">Automatic backup is on: folder <span data-as-typed>${esc(auto.handle.name)}</span>${auto.saved ? `, last saved ${esc(new Date(auto.saved).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }))}` : ''}. ${account.exists() ? 'These files are sealed with this computer\u2019s account.' : 'These files are not encrypted, because there is no account yet.'}</p>`
       : info('Automatic backup is paused because the browser needs your permission again.', 'warn')}
       <div class="page-actions">${auto.permission === 'granted' ? '' : button('Resume automatic backup', 'auto-backup-resume', '', true)}${button('Turn off automatic backup', 'auto-backup-off')}</div>`;
   }
@@ -368,7 +372,7 @@
       <p class="muted-copy">${people.length ? 'Approvals need a name from this list and that person’s PIN.' : 'Optional. Add a PIN for each person who approves, so nobody can approve under another name.'} PINs do not lock the computer or hide records. If every PIN is forgotten, restore a backup made before they were set.</p>
       ${people.length ? `<ul class="plain-list">${people.map(item => `<li data-as-typed>${esc(item.name)}</li>`).join('')}</ul>` : ''}
       <form class="business-form edit-form" data-business-form="approver-save"><div class="record-fields"><label>Person who approves<input name="person" maxlength="80" required></label>
-        <label>New PIN, 4 to 12 digits<input name="newPin" type="password" inputmode="numeric" autocomplete="new-password" minlength="4" maxlength="12" pattern="[0-9]{4,12}"></label>
+        <label>New PIN, 6 to 12 digits<input name="newPin" type="password" inputmode="numeric" autocomplete="new-password" minlength="6" maxlength="12" pattern="[0-9]{6,12}"></label>
         ${people.length ? '<label>Confirmed by<input name="author" maxlength="80" required></label><label>PIN of the person confirming<input name="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="12" required></label>' : ''}</div>
         <div class="page-actions"><button class="button button-outline button-small" name="method" value="save">Save PIN</button>${people.length ? '<button class="button button-outline button-small" name="method" value="remove">Remove person</button>' : ''}</div></form></div></section>`;
   }
@@ -394,7 +398,7 @@
       <section class="panel business-panel" aria-labelledby="privacy-title"><div class="panel-heading"><h2 id="privacy-title">Your data stays on this computer</h2></div><div class="business-body"><ul class="plain-list">
         <li>Clarion works without internet. Bills, orders and logins are kept in this browser, on this computer.</li>
         <li>Nothing is sent to us. A message leaves only when you press WhatsApp or Email.</li>
-        ${account.exists() ? '<li>The saved records are encrypted. Without a password or the recovery code nobody can open them, including us, so keep a backup too.</li><li>Backup files are readable by anyone unless you save them with a password.</li>' : '<li>The saved records are not encrypted. Create an account to encrypt them.</li>'}
+        ${account.exists() ? '<li>The saved records are encrypted. Without a password or the recovery code nobody can open them, including us, so keep a backup too.</li><li>Backups are encrypted too: a password backup opens on any computer, a quick copy opens only on this one.</li>' : '<li>The saved records are not encrypted. Create an account to encrypt them.</li>'}
         <li>Roles are kept by the app on this computer. Give a login only to people you trust, and use a password on the computer itself.</li></ul></div></section>
       ${reason ? info('Only the owner can back up, restore or archive records.') : state.mode === 'example' ? info('This is sample data. Go back to your data to use backup, archive and approval PINs.') : backupPanel(file)}`;
   }
@@ -407,12 +411,13 @@
     return `<section class="panel business-panel" id="backup-panel" aria-labelledby="backup-title"><div class="panel-heading"><h2 id="backup-title">Backup</h2></div><div class="business-body">
       <p class="muted-copy">Your records are kept only in this browser on this computer. Clearing browsing data or changing browser leaves Clarion empty, so save a backup file and keep a copy on another drive.</p>
       ${file.records.length && (days === null || days > 7) ? info(days === null ? 'No backup saved yet.' : `The last backup is ${days} days old.`, 'warn') : `<p class="muted-copy">${esc(line)}</p>`}
-      <div class="page-actions">${button('Save a backup', 'backup-save', file.records.length ? '' : 'disabled', true)}
+      <div class="page-actions">
         <label class="button button-outline button-small file-button" for="backup-file">Restore from a backup<input id="backup-file" type="file" accept=".json,application/json" class="sr-only"></label></div>
-      <p class="muted-copy">The file is not encrypted. Anyone who opens it can read your records.</p>
-      <details class="record-revisions" ${state.sealedBackup ? 'open' : ''}><summary>${state.sealedBackup ? 'This backup has a password' : 'Save with a password'}</summary>
-      ${state.sealedBackup ? `<form class="business-form record-search" data-business-form="backup-unlock"><label>Password for this backup<input name="password" type="password" autocomplete="off" required></label><button class="button button-dark button-small">Open backup</button></form>`
-        : `<form class="business-form record-search" data-business-form="backup-sealed"><label>Backup password, 8 or more characters<input name="password" type="password" autocomplete="new-password" minlength="8" required></label><button class="button button-outline button-small" ${file.records.length ? '' : 'disabled'}>Save encrypted backup</button></form><p class="muted-copy">Keep the password safe. Nobody can open the file without it.</p>`}</details>
+      ${state.sealedBackup
+        ? `<form class="business-form record-search" data-business-form="backup-unlock"><label>Password for this backup<input name="password" type="password" autocomplete="off" required></label><button class="button button-dark button-small">Open backup</button></form>`
+        : `<form class="business-form record-search" data-business-form="backup-sealed"><label>Backup password, 8 or more characters<input name="password" type="password" autocomplete="new-password" minlength="8" required></label><button class="button button-dark button-small" ${file.records.length ? '' : 'disabled'}>Save a backup</button></form>
+      <p class="muted-copy">Your backup is encrypted with this password. Keep it safe — nobody can open the file without it, not even us. A password backup is the one to use to move your records to another computer.</p>
+      <details class="record-revisions"><summary>Save a quick copy for this computer</summary><div class="page-actions">${button('Save without a password', 'backup-save', file.records.length ? '' : 'disabled')}</div><p class="muted-copy">${account.exists() ? 'Sealed with this computer\u2019s account, so it needs no password but opens only here, while someone is signed in.' : 'This copy is not encrypted, because there is no account yet. Anyone who opens it can read your records.'}</p></details>`}
       <h3 class="record-subheading">Automatic backup</h3>${autoBackupPanel()}
       ${plan ? `<div class="import-impact"><strong>Replace your records with this backup?</strong>
         <span>${esc(pending.name)}${pending.created ? `, saved ${esc(new Date(pending.created).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }))}` : ''}</span>
@@ -925,7 +930,7 @@
         break;
       }
       case 'backup-save':
-        saveBackup(file);
+        void saveBackup(file).catch(() => {});
         try { localStorage.setItem(backupKey, new Date().toISOString()); } catch { /* The reminder stays visible. */ }
         state.error = ''; state.notice = `Backup of ${file.records.length} records downloaded.`; refresh(); announce(state.notice); break;
       case 'delete-record': state.deleting = state.selected; refresh(); focusDetail(); break;
@@ -941,7 +946,7 @@
       case 'archive-confirm': {
         const plan = state.archive;
         if (!plan || plan.version !== file.version || state.mode !== 'work') { state.error = 'Records changed. Check what can be archived again.'; state.archive = null; refresh(); break; }
-        saveBackup(file, 'clarion-archive');
+        void saveBackup(file, 'clarion-archive').catch(() => {});
         commit(current => {
           if (current.version !== plan.version) throw new Error('Records changed. Check what can be archived again.');
           return memory.remove(current, plan.ids, { type: 'Archived' });
@@ -955,7 +960,7 @@
       case 'backup-restore': {
         const pending = state.restore;
         if (!pending || state.mode !== 'work') return;
-        if (file.records.length) saveBackup(file, 'clarion-before-restore');
+        if (file.records.length) void saveBackup(file, 'clarion-before-restore').catch(() => {});
         commit(current => {
           if (current.version !== pending.basis) throw new Error('Your records changed while this backup was open. Choose the backup file again.');
           return backup.replace(current, pending.workspace);
@@ -1001,6 +1006,9 @@
         state.sealedBackup = file;
         if (password === undefined) { refresh(); document.querySelector('[data-business-form="backup-unlock"] input')?.focus(); return; }
         text = await backup.unseal(text, password);
+      } else if (backup.vaultSealed(text)) {
+        if (!account.vault?.needed()) throw new Error('This backup is sealed with a computer account. Sign in on the computer that made it to open it.');
+        text = await backup.unsealWith(text, account.vault);
       }
       state.sealedBackup = null;
       const opened = backup.read(text);
@@ -1126,7 +1134,7 @@
   async function saveSealed(file, password) {
     try {
       const text = await backup.seal(backup.create(file, globalThis.ClarionGrowth?.settings()), password);
-      saveBackup(file, 'clarion-backup-encrypted', text);
+      await saveBackup(file, 'clarion-backup-encrypted', text);
       try { localStorage.setItem(backupKey, new Date().toISOString()); } catch { /* The reminder stays visible. */ }
       state.notice = `Encrypted backup of ${file.records.length} records downloaded.`;
     } catch (error) { state.error = error.message; }
