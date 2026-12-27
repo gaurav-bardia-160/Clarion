@@ -90,13 +90,13 @@ const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.ex
     await page.goto(`${url}#privacy`);
     const pins = page.getByRole('region', { name: 'Approval PINs' });
     await pins.getByLabel('Person who approves').fill('Asha Rao');
-    await pins.getByLabel('New PIN, 4 to 12 digits').fill('4821');
+    await pins.getByLabel('New PIN, 6 to 12 digits').fill('482100');
     await pins.getByRole('button', { name: 'Save PIN' }).click();
     await main.getByText('PIN saved for Asha Rao.').first().waitFor();
     const attempt = pin => page.evaluate(async value => { const file = await globalThis.RelayMemory.load('work'); return globalThis.ClarionApprovers.verify(file, 'Asha Rao', value).then(() => 'ok', error => error.message); }, pin);
     for (let count = 0; count < 5; count += 1) assert.match(await attempt('0000'), /is wrong/);
     await page.reload();
-    assert.match(await attempt('4821'), /Too many wrong PINs/);
+    assert.match(await attempt('482100'), /Too many wrong PINs/);
 
     assert.deepEqual(unexpected, []);
     console.log('Round 3 browser checks passed.');

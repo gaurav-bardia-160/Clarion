@@ -368,7 +368,7 @@
       <p class="muted-copy">${people.length ? 'Approvals need a name from this list and that person’s PIN.' : 'Optional. Add a PIN for each person who approves, so nobody can approve under another name.'} PINs do not lock the computer or hide records. If every PIN is forgotten, restore a backup made before they were set.</p>
       ${people.length ? `<ul class="plain-list">${people.map(item => `<li data-as-typed>${esc(item.name)}</li>`).join('')}</ul>` : ''}
       <form class="business-form edit-form" data-business-form="approver-save"><div class="record-fields"><label>Person who approves<input name="person" maxlength="80" required></label>
-        <label>New PIN, 4 to 12 digits<input name="newPin" type="password" inputmode="numeric" autocomplete="new-password" minlength="4" maxlength="12" pattern="[0-9]{4,12}"></label>
+        <label>New PIN, 6 to 12 digits<input name="newPin" type="password" inputmode="numeric" autocomplete="new-password" minlength="6" maxlength="12" pattern="[0-9]{6,12}"></label>
         ${people.length ? '<label>Confirmed by<input name="author" maxlength="80" required></label><label>PIN of the person confirming<input name="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="12" required></label>' : ''}</div>
         <div class="page-actions"><button class="button button-outline button-small" name="method" value="save">Save PIN</button>${people.length ? '<button class="button button-outline button-small" name="method" value="remove">Remove person</button>' : ''}</div></form></div></section>`;
   }

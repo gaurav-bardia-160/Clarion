@@ -88,10 +88,10 @@ for (const [text, question, expected] of [['You owe ninety thousand rupees.', ''
 
   // N6. Once there are PINs, no approval is saved without one, whoever calls for it.
   const bill = chain();
-  bill.file = approvers.save(bill.file, await approvers.prepare('Asha Rao', '4821'));
-  bill.file = approvers.save(bill.file, await approvers.prepare('Ravi', '7755'));
+  bill.file = approvers.save(bill.file, await approvers.prepare('Asha Rao', '482100'));
+  bill.file = approvers.save(bill.file, await approvers.prepare('Ravi', '775500'));
   for (const extra of [{}, { pinChecked: true }, { pinPass: {} }, { pinPass: true }]) assert.throws(() => approve(bill, { author: 'Asha Rao', ...extra }), /Enter the PIN/);
-  const { pass } = await approvers.verify(bill.file, 'Asha Rao', '4821');
+  const { pass } = await approvers.verify(bill.file, 'Asha Rao', '482100');
   assert.throws(() => approve(bill, { author: 'Ravi', pinPass: pass }), /Enter the PIN/);
   assert.equal(approve(bill, { author: 'Asha Rao', pinPass: pass }).invoiceReviews[0].pinChecked, true);
   const spec = memory.save(bill.file, [make('spec', { sku: 'NEW-1', voltage: '5 V' })]), added = spec.records.find(record => record.fields.sku === 'NEW-1');

@@ -79,7 +79,7 @@ const heads = 'Invoice Number,Supplier,Invoice Date,Currency,Subtotal,Tax,Invoic
     await page.goto(`${url}#privacy`);
     const pins = page.getByRole('region', { name: 'Approval PINs' });
     await pins.getByLabel('Person who approves').fill('Asha Rao');
-    await pins.getByLabel('New PIN, 4 to 12 digits').fill('4821');
+    await pins.getByLabel('New PIN, 6 to 12 digits').fill('482100');
     await pins.getByRole('button', { name: 'Save PIN' }).click();
     await main.getByText('PIN saved for Asha Rao.').first().waitFor();
     await page.goto(`${url}#verification`);
@@ -92,11 +92,11 @@ const heads = 'Invoice Number,Supplier,Invoice Date,Currency,Subtotal,Tax,Invoic
       await reason.getByLabel('Approver PIN').fill(pin);
       await reason.getByRole('button', { name: 'Approve with this reason' }).click();
     };
-    await fill('Ravi', '4821');
+    await fill('Ravi', '482100');
     await reason.getByText(/no approval PIN/).waitFor();
     await fill('Asha Rao', '1111');
     await reason.getByText('The PIN for Asha Rao is wrong.').waitFor();
-    await fill('Asha Rao', '4821');
+    await fill('Asha Rao', '482100');
     await main.getByText(/Approved with a reason while these were open/).waitFor();
     await main.getByText(/PIN checked/).first().waitFor();
     await page.screenshot({ path: join(__dirname, 'production-approval.png'), fullPage: true });
