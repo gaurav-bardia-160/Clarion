@@ -103,14 +103,26 @@ const app = process.argv[2] ?? join(__dirname, '../Clarion-Automation-Offline.ex
 
     // Wrong passwords give one message, then a wait that a reload does not clear.
     const signIn = async (email, value) => { await page.getByLabel('Email').fill(email); await password().fill(value); await button('Sign in').click(); };
+    const wrongFive = async () => { for (let attempt = 0; attempt < 5; attempt += 1) { await signIn('asha@example.com', `wrong-password-${attempt}`); await page.waitForFunction(() => !document.querySelector('.account-submit').disabled && document.querySelector('.account-message').textContent); } };
+    const stored = () => page.evaluate(() => JSON.parse(localStorage['clarion-account-v1']).people[0]);
+    const clearWait = () => page.evaluate(() => { const saved = JSON.parse(localStorage['clarion-account-v1']); saved.people[0].waitUntil = 0; localStorage['clarion-account-v1'] = JSON.stringify(saved); });
     await signIn('someone@example.com', secret);
     await says('The email or password is wrong.');
-    for (let attempt = 0; attempt < 5; attempt += 1) { await signIn('asha@example.com', `wrong-password-${attempt}`); await page.waitForFunction(() => !document.querySelector('.account-submit').disabled && document.querySelector('.account-message').textContent); }
+    await wrongFive();
     await page.reload();
     await signIn('asha@example.com', secret);
     await says('Too many wrong tries.');
     await shot('sign-in-wait');
-    await page.evaluate(() => { const saved = JSON.parse(localStorage['clarion-account-v1']); saved.people[0].waitUntil = 0; localStorage['clarion-account-v1'] = JSON.stringify(saved); });
+    const lockOne = await stored();
+    assert.equal(lockOne.locks, 1, 'The first lock-out is level 1.');
+    assert(lockOne.waitUntil - Date.now() > 10000 && lockOne.waitUntil - Date.now() <= 30000, 'The first wait is about 30 seconds.');
+    // A second block of wrong tries locks sign-in for longer than the first.
+    await clearWait();
+    await wrongFive();
+    const lockTwo = await stored();
+    assert.equal(lockTwo.locks, 2, 'The second lock-out is level 2.');
+    assert(lockTwo.waitUntil - Date.now() > 45000, 'Each lock-out waits longer than the last (about a minute).');
+    await clearWait();
 
     // Keep me signed in covers a second window, and signing out there signs out this one too.
     await page.getByLabel('Keep me signed in on this computer').check();

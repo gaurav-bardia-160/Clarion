@@ -298,7 +298,16 @@
     if (others.some(person => same(person.name) === same(entry.name))) throw new Error('Someone here already has this name. Add a surname or initial, because approvals are recorded by name.');
     return entry;
   }
-  const fresh = { signedOutAt: 0, missed: 0, waitUntil: 0 };
+  const fresh = { signedOutAt: 0, missed: 0, waitUntil: 0, locks: 0 };
+
+  // Each block of five wrong tries locks sign-in for longer than the last, so guessing
+  // slows to a crawl: 30 seconds, then 1, 3, 10 and 30 minutes. A correct sign-in clears it.
+  const WAITS = [30000, 60000, 180000, 600000, 1800000];
+  const penalty = locks => WAITS[Math.min(Math.max(locks, 1) - 1, WAITS.length - 1)];
+  const waitMessage = ms => {
+    const span = ms >= 60000 ? `${Math.ceil(ms / 60000)} minute${ms >= 120000 ? 's' : ''}` : `${Math.ceil(ms / 1000)} seconds`;
+    return `Too many wrong tries. Wait ${span} and try again.`;
+  };
 
   async function create({ name, business, email, password, keep }) {
     const taken = () => { if (store.account()) throw new Error('This computer already has an account. Sign in instead.'); };
@@ -315,22 +324,24 @@
     return code;
   }
 
-  // Five wrong tries mean a 30 second wait. The count is saved, so reloading the page does not clear it.
+  // Five wrong tries mean a wait that grows with each lock-out (see WAITS). The count is
+  // saved, so reloading the page does not clear it.
   async function guarded(email, secret, part, wrong) {
     const account = store.account();
     if (!account) throw new Error('This computer has no account yet. Create one first.');
     const person = byEmail(account, email), kept = person?.[part];
-    if (person && person.waitUntil > Date.now()) throw new Error('Too many wrong tries. Wait 30 seconds and try again.');
+    if (person && person.waitUntil > Date.now()) throw new Error(waitMessage(person.waitUntil - Date.now()));
     if (person && !person.password) throw new Error('Ask the owner for a new first password.');
     // An unknown email takes as long as a wrong password.
     if (!kept) { await derive('no such person', '00'.repeat(16), ROUNDS, 'decrypt'); throw new Error(wrong); }
     const old = Boolean(kept.hash), key = old ? null : await unwrap(secret, kept);
     if (!(old ? await oldMatch(secret, kept) : key)) {
-      const missed = (byEmail(store.account(), email)?.missed ?? 0) + 1;
-      change(person.id, { missed: missed >= 5 ? 0 : missed, waitUntil: missed >= 5 ? Date.now() + 30000 : 0 });
+      const current = byEmail(store.account(), email), missed = (current?.missed ?? 0) + 1;
+      if (missed >= 5) { const locks = (current?.locks ?? 0) + 1; change(person.id, { missed: 0, locks, waitUntil: Date.now() + penalty(locks) }); }
+      else change(person.id, { missed, waitUntil: 0 });
       throw new Error(wrong);
     }
-    return { person: change(person.id, { missed: 0, waitUntil: 0 }), key, old };
+    return { person: change(person.id, { missed: 0, waitUntil: 0, locks: 0 }), key, old };
   }
   // Moves an account made before records were encrypted. Only the owner can start it. Other people then need a new first password,
   // because their old one was never able to lock the key.
